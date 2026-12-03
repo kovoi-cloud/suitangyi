@@ -15,6 +15,15 @@ for path in root.glob('*.mjs'):
     for relative in re.findall(r"(?:from\s*|import\s*)['\"](\.[^'\"]+)['\"]",path.read_text()):
         assert (path.parent/relative).is_file(), f'{path.name}: {relative}'
 assert 'env.allowRemoteModels = false' in (root/'inference-worker.mjs').read_text()
+for entry in json.loads((root/'models.json').read_text())['files']:
+    assert re.fullmatch('[0-9a-f]{64}',entry['sha256']),entry['path']
+    if (root/'models').exists():
+        path=root/entry['path']
+        assert path.stat().st_size==entry['size'],entry['path']
+        digest=hashlib.sha256()
+        with path.open('rb') as stream:
+            for block in iter(lambda:stream.read(1024*1024),b''): digest.update(block)
+        assert digest.hexdigest()==entry['sha256'],entry['path']
 html=(root/'index.html').read_text()
 ids=re.findall(r'\bid="([^"]+)"',html)
 assert len(ids)==len(set(ids)), 'Duplicate HTML control IDs'

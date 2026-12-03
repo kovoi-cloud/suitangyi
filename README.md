@@ -4,6 +4,8 @@
 
 **[打开随堂译](https://kovoi-cloud.github.io/suitangyi/)**。0.2 版针对 iPhone 15 Pro / iOS 26 调整内存使用；适用于 iPad 的具体表现仍需测试。10 GB 剩余存储足够保存约 331 MB 的程序与模型，但不代表浏览器可使用的运行内存。
 
+0.3 版增加网站模型下载线路，与 Hugging Face 原站互为备用；最多同时下载两个文件，显示总字节进度与本次平均速度。可以停止并重试，已完整下载的文件保留，未完成文件重新下载。升级时复用旧版运行库和模型缓存。实际加速效果取决于设备所在网络，不承诺固定倍数。
+
 静态检查与自动测试通过，已在开发电脑上禁止网络并运行真实 WASM 模型，验证英文、中文、中英混合语音和双向混合文本翻译。这不能替代 iPhone / iPad 的麦克风、内存、速度、长时间录音与飞行模式重启测试。
 
 ## 功能与处理方式
@@ -23,7 +25,7 @@
 
 需要一个支持 HTTPS、Service Worker、JavaScript 模块和 WASM 的静态网站。**不能直接把 index.html 发到手机打开，也不能通过普通局域网 HTTP 地址使用麦克风。**
 
-`web/` 是静态发布目录，无需 npm 构建。GitHub Actions 会从固定版本的官方 npm 包准备运行库及 WASM，并按 SHA-256 核对后将它们随网站发布。模型不在部署包里，而是安装后由用户明确点击下载；下载地址和版本固定在 `web/models.json`。不能只上传 index.html。
+`web/` 是静态发布目录，无需 npm 构建。GitHub Actions 会从固定版本的官方 npm 包准备运行库及 WASM，并按 SHA-256 核对。`scripts/prepare_models.py` 从固定提交下载模型，检查每个文件的大小与 SHA-256，再把镜像加入 Pages 部署包（总计约 331 MiB）。模型权重不进入 Git 源码；用户仍需明确点击下载才会保存到设备。下载地址和版本固定在 `web/models.json`。不能只上传 index.html。
 
 可通过仓库中的 GitHub Actions 工作流将 `web/` 发布到 GitHub Pages。源文件、运行库和速度测试示例随网页部署，课堂录音与文字存放在当前设备。
 
@@ -31,6 +33,7 @@
 
 1. 发布后，用 Safari 打开 HTTPS 网址，通过分享菜单选择“添加到主屏幕”。
 2. 从主屏幕打开，连接 Wi-Fi，点击“下载离线资源”。Safari 和主屏幕 App 的存储可能隔离，建议在主屏幕 App 中准备模型。
+   默认优先网站线路；若慢，可停止下载后切换至 Hugging Face 原站重试。不要在大文件即将完成时刷新；重试仅保留完整文件，不支持半个文件的字节续传。
 3. 等待全部资源通过检查，再点“测试本机速度”。测试包括英文录音识别与混合文本双向翻译，耗时包含模型加载；不代表中英混合语音准确率。每段切换模型会增加耗时；若跟不上录音，会保留原声并按顺序补齐。
 4. **先开启飞行模式，关闭并重新打开 App，录制一小段中文、英文和混合讲话**，验证本机实际表现。
 5. 课堂保持前台和屏幕亮着。停止后等待或点击“继续处理 / 重试”，然后导出文字与录音。
@@ -41,6 +44,8 @@ Safari 网站数据可能因系统清理、空间不足、卸载等丢失。请�
 
 本项目使用原生 HTML / CSS / ES Modules，无 Python 第三方依赖；首次在本机从 GitHub 检出后，先运行 `python3 scripts/prepare_runtime.py` 准备运行库。自动检查需要 Python 3 和 Node 22；运行存储测试前使用 npm install 安装固定版本的开发依赖（不进入手机应用）。
 
+如需准备与线上相同的网站模型镜像，运行 `python3 scripts/prepare_models.py`；否则下载器可回退到清单里的原站。模型目录 `web/models/` 已加入 Git 忽略。`scripts/package.py` 生成的小型静态 ZIP 不含模型镜像，单独部署该 ZIP 时可通过原站下载。
+
 ```sh
 python3 scripts/check.py
 node tests/core.test.mjs
@@ -49,6 +54,7 @@ node tests/capture.test.mjs
 node tests/db.test.mjs
 node tests/inference-client.test.mjs
 node tests/whisper-options.test.mjs
+node tests/downloads.test.mjs
 node --check web/app.mjs
 node --check web/inference-worker.mjs
 node --check web/sw.js

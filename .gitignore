@@ -7,3 +7,4 @@ node_modules/
 /web/vendor/transformers.min.js
 /web/vendor/ort-wasm-simd-threaded.jsep.mjs
 /web/vendor/ort-wasm-simd-threaded.jsep.wasm
+/web/models/

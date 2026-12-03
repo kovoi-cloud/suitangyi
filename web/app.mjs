@@ -1,10 +1,12 @@
 import * as db from './db.mjs';
 import {SAMPLE_RATE, CHUNK_SECONDS, Downsampler, pcm16, floats, wavHeader, clock} from './core.mjs';
 import {LocalInference} from './inference-client.mjs';
+import {downloadResources} from './downloads.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v2-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v3-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
+let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
 let stream, context, capture, source, mute, resampler, wakeLock;
 let pending = new Float32Array(SAMPLE_RATE * CHUNK_SECONDS), offset = 0, writtenSamples = 0, sequence = 0;
@@ -20,6 +22,8 @@ function controls() {
   $('stop').disabled = !recording || stopping;
   $('prepare').disabled = !resources || starting || recording || stopping || processing || modelBusy;
   $('benchmark').disabled = !offlineReady || starting || recording || stopping || processing || modelBusy;
+  $('download-source').disabled = starting || recording || stopping || processing || modelBusy;
+  $('cancel-download').hidden = !downloadController;
   $('history').disabled = starting || recording || stopping || processing || unsaved.length > 0;
   $('title').disabled = starting || recording || stopping;
   $('mode').disabled = starting || recording || stopping;
@@ -46,30 +50,8 @@ async function checkResources() {
   for (const entry of all) if (!await checked(entry.cache, entry)) return false;
   return true;
 }
-async function downloadEntry(entry, cache, index, total) {
-  if (await checked(cache, entry)) return;
-  const local = new URL(entry.path, location.href);
-  const remote = entry.url || local.href;
-  const response = await fetch(remote, {cache: 'no-store', headers: entry.url ? {} : {'X-Offline-Install': 'yes'}});
-  if (!response.ok) throw new Error(`下载失败 (${response.status})：${entry.path}`);
-  let loaded = 0;
-  const progress = new TransformStream({transform(chunk, controller) {
-    loaded += chunk.byteLength;
-    $('download-status').textContent = `文件 ${index}/${total} · ${(loaded / 1048576).toFixed(1)} MB · ${entry.path.split('/').at(-1)}`;
-    controller.enqueue(chunk);
-  }, flush() {
-    if (entry.size && loaded !== entry.size) throw new Error(`文件下载不完整：${entry.path}，可再次点击下载以续补缺失文件`);
-  }});
-  const headers = new Headers(response.headers);
-  headers.set('X-Offline-Size', String(entry.size || 0));
-  // Cache the stream instead of assembling several large copies in RAM.
-  const saved = new Response(response.body.pipeThrough(progress), {status: 200, headers});
-  try { await cache.put(local, saved); } catch (e) {
-    await cache.delete(local); throw new Error(`无法保存 ${entry.path}。请检查存储空间及 Wi-Fi 后重试。${e.message}`);
-  }
-}
 async function prepare() {
-  clearError(); modelBusy = true; controls();
+  clearError(); modelBusy = true; downloadController = new AbortController(); controls();
   $('download-progress').hidden = false;
   try {
     if (!navigator.onLine) throw new Error('首次准备需要 Wi-Fi，请联网后点击下载。');
@@ -77,16 +59,25 @@ async function prepare() {
     await navigator.storage?.persist?.();
     const shell = await caches.open(SHELL), models = await caches.open(MODELS);
     const entries = [...runtime.files.map(e => ({...e, cache: shell})), ...resources.files.map(e => ({...e, cache: models}))];
-    for (let i = 0; i < entries.length; i++) {
-      await downloadEntry(entries[i], entries[i].cache, i + 1, entries.length);
-      $('download-progress').value = (i + 1) / entries.length;
-    }
+    let lastPaint = -Infinity;
+    await downloadResources(entries, {baseURL: location.href, source: $('download-source').value,
+      signal: downloadController.signal, onProgress: state => {
+        if (performance.now() - lastPaint < 200 && state.completed !== state.total) return;
+        lastPaint = performance.now();
+        $('download-progress').value = state.received / state.totalBytes;
+        const speed = state.bytesPerSecond >= 1048576 ? `${(state.bytesPerSecond / 1048576).toFixed(1)} MB/s` : `${Math.round(state.bytesPerSecond / 1024)} KB/s`;
+        const files = state.active.map(f => `文件 ${f.index}/${state.total} · ${(f.loaded / 1048576).toFixed(1)} / ${(f.size / 1048576).toFixed(1)} MB · ${f.route === 'site' ? '网站线路' : 'Hugging Face'} · ${f.name}`);
+        $('download-status').textContent = `总进度 ${(state.received / 1048576).toFixed(1)} / ${(state.totalBytes / 1048576).toFixed(1)} MB · 已完成 ${state.completed}/${state.total} 个文件\n本次平均速度 ${speed}\n${files.join('\n')}`;
+      }});
     offlineReady = await checkResources();
     if (!offlineReady) throw new Error('离线资源校验未通过，请再次下载。');
     $('setup-state').textContent = '离线资源已就绪';
     $('download-status').textContent = '资源已保存。请先测试速度，再开启飞行模式，重新打开应用验证离线录音。';
-  } catch (e) { fail(e); }
-  finally { modelBusy = false; controls(); }
+  } catch (e) {
+    if (e.name === 'AbortError') $('download-status').textContent = '下载已停止。已完成的文件会保留；未完成的文件下次会重新下载。';
+    else fail(e);
+  }
+  finally { downloadController = null; modelBusy = false; controls(); }
 }
 async function infer(action, data) {
   if (action !== 'translate') return localInference.run(action, data);
@@ -330,6 +321,7 @@ async function exportFile(type) {
 }
 
 $('prepare').onclick = prepare; $('benchmark').onclick = benchmark;
+$('cancel-download').onclick = () => downloadController?.abort();
 $('start').onclick = startRecording; $('stop').onclick = () => stopRecording().catch(fail);
 $('refresh').onclick = () => refreshHistory().catch(fail);
 $('history').onchange = async () => {activeAudio?.pause(); $('playback-audio').hidden = true; $('playback-note').hidden = true; current = (await db.sessions()).find(s => s.id === $('history').value); unsaved = []; controls(); await render();};

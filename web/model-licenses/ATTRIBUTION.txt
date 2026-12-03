@@ -1,0 +1,19 @@
+Model attribution
+
+Whisper base: OpenAI; ONNX conversion Xenova.
+https://github.com/openai/whisper — upstream MIT (included).
+https://huggingface.co/Xenova/whisper-base — fixed ONNX model card: Apache-2.0.
+
+OPUS-MT English to Chinese: Language Technology Research Group, University of Helsinki.
+https://huggingface.co/Helsinki-NLP/opus-mt-en-zh — Apache-2.0 (included).
+ONNX conversion: https://huggingface.co/Xenova/opus-mt-en-zh
+
+OPUS-MT Chinese to English: Language Technology Research Group, University of Helsinki.
+https://huggingface.co/Helsinki-NLP/opus-mt-zh-en — CC BY 4.0.
+License terms: https://creativecommons.org/licenses/by/4.0/
+Legal code: https://creativecommons.org/licenses/by/4.0/legalcode
+ONNX conversion: https://huggingface.co/Xenova/opus-mt-zh-en
+
+Files are mirrored without further modification from the pinned ONNX revisions in models.json.
+ONNX conversion and quantization were performed by the source project.
+Original pinned ONNX model cards accompany these files.

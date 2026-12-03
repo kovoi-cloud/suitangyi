@@ -1,11 +1,28 @@
-const VERSION = 'lecture-v2';
+const VERSION = 'lecture-v3';
 const SHELL = `${VERSION}-shell`;
 const MODELS = 'lecture-v1-models'; // Keep already downloaded, pinned model files during app updates.
-const FILES = ['./', './index.html', './app.mjs', './core.mjs', './db.mjs', './style.css',
+const FILES = ['./', './index.html', './app.mjs', './core.mjs', './db.mjs', './style.css', './downloads.mjs',
   './capture-worklet.js', './inference-worker.mjs', './inference-client.mjs', './whisper-options.mjs', './models.json', './runtime.json',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './privacy.html'];
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    await cache.addAll(FILES);
+    // Preserve completed runtime downloads when upgrading; model cache stays v1.
+    const manifest = await (await cache.match(new URL('./runtime.json', self.location.href).href)).json();
+    const oldShells = (await caches.keys()).filter(name => /^lecture-v[12]-shell$/.test(name));
+    for (const entry of manifest.files) {
+      const url = new URL(entry.path, self.location.href).href;
+      if (await cache.match(url)) continue;
+      for (const name of oldShells) {
+        const response = await (await caches.open(name)).match(url);
+        if (response?.ok && Number(response.headers.get('X-Offline-Size')) === entry.size) {
+          await cache.put(url, response); break;
+        }
+      }
+    }
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', event => {
   // Do not delete model caches or user recordings during an update.
@@ -18,6 +35,8 @@ self.addEventListener('fetch', event => {
   const relative = url.pathname.slice(base.pathname.length);
   event.respondWith((async () => {
     if (relative.startsWith('models/')) {
+      // Only the user's explicit installation request may use the site mirror.
+      if (event.request.headers.get('X-Offline-Install') === 'yes') return fetch(event.request);
       return (await (await caches.open(MODELS)).match(url.href)) || new Response('离线模型缺失，请先下载', {status: 404});
     }
     const cache = await caches.open(SHELL);
