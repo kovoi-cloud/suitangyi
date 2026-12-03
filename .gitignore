@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+releases/
+.cache/
+node_modules/
+*.wav.tmp
+/web/vendor/transformers.min.js
+/web/vendor/ort-wasm-simd-threaded.jsep.mjs
+/web/vendor/ort-wasm-simd-threaded.jsep.wasm
