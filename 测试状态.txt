@@ -16,11 +16,13 @@
 
 另已通过静态包完整性、模块引用、运行文件 SHA-256 与主要 JS 文件语法检查。
 
+已发布：
+- GitHub Pages https://kovoi-cloud.github.io/suitangyi/
+- GitHub Actions 部署通过 https://github.com/kovoi-cloud/suitangyi/actions/runs/47081786374
+- 桌面浏览器已打开首页，并核对离线资源下载入口。
+
 尚未验证：
-- 没有可用浏览器测试通道，未做真实浏览器功能或视觉检查。
 - 未下载并运行所有约 309 MiB 的模型进行实际推理。
 - 未在 iPhone/iPad 上验证 Safari、模型内存、语音质量、速度、飞行模式下重启、后台切换和长课堂。
-- 没有发布成功的网址。Sites 创建调用发生连接错误，后续列表为空；没有站点 ID。
-- 新增 GitHub Pages 工作流已通过 YAML 结构检查；尚未在 GitHub 执行。
 
-结论：交付的是待真机验收的离线网页 App 原型和完整静态发布文件，不能报告为已安装、已发布或已通过手机实测。
+结论：已发布离线网页 App 原型，iPhone 和 iPad 的安装、模型与课堂使用仍待真机验收。
