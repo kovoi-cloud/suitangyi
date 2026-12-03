@@ -2,16 +2,20 @@
 
 给 iPhone / iPad 使用的个人课堂录音与翻译工程，无需 Mac、付费 API 或语音服务器。第一次通过 Wi-Fi 下载约 **331 MB** 程序与模型，此后识别和翻译在设备浏览器内运行。此版本不是原生 iOS 安装包。
 
-**[打开随堂译](https://kovoi-cloud.github.io/suitangyi/)**。GitHub Pages 已部署，已核对桌面浏览器首页与离线资源下载入口。静态检查和核心测试均通过。模型下载、实际推理、麦克风、内存与飞行模式重启仍需在 iPhone 或 iPad 上验证。
+**[打开随堂译](https://kovoi-cloud.github.io/suitangyi/)**。0.2 版针对 iPhone 15 Pro / iOS 26 调整内存使用；适用于 iPad 的具体表现仍需测试。10 GB 剩余存储足够保存约 331 MB 的程序与模型，但不代表浏览器可使用的运行内存。
+
+静态检查与自动测试通过，已在开发电脑上禁止网络并运行真实 WASM 模型，验证英文、中文、中英混合语音和双向混合文本翻译。这不能替代 iPhone / iPad 的麦克风、内存、速度、长时间录音与飞行模式重启测试。
 
 ## 功能与处理方式
 
 - AudioWorklet 持续采集麦克风；按真实设备采样率转换为 16 kHz 单声道。
 - 每约 10 秒先把 PCM 录音写入本机 IndexedDB，再按顺序识别和翻译。停止时保存不足 10 秒的末尾。突然退出仍可能损失尚未保存的末尾录音。
-- Whisper **base 多语言模型**自动识别，不固定英文；ASR 原文和翻译分阶段保存，翻译失败不会删除原文。
+- Whisper **base 多语言模型**按每段音频的模型分数选择中文或英文提示，固定为转写任务，随后允许生成中英混合文字。显式绕过 Transformers.js 3.8.1 的默认英文提示，防止中文被默认当作英文处理；仍不能保证每次语码切换均准确。
+- 识别、中文译文、英文译文分别运行于独立 Worker，切换阶段先终止前一 Worker，以减少同时驻留的 WASM 内存；每阶段完成即保存，翻译失败不会删除原文或已完成的另一种译文。
 - 原文按中文 / 拉丁文字片段分别调用本机 OPUS-MT 双向翻译模型，组成中文和英文两个版本。技术术语、语码转换及碎片句子的准确率需要人工核对，无法保证完整无误。
+- 英译中按模型说明添加 `>>cmn_Hans<<` 简体中文目标标记；若模型返回空白译文，保留原文并报告失败，避免静默丢段。
 - 识别窗口保留 0.5 秒上下文；录音导出不含重复样本。文字只移除较长的精确重叠，边界可能仍有重复或识别偏差。
-- 处理积压量可见；失败可以重试、关闭后可继续处理。保存课堂历史、导出 UTF-8 文字和 WAV 录音。
+- 处理积压量与实测耗时可见；失败可以重试、关闭后可继续处理。保存课堂历史、逐段回听、导出 UTF-8 文字和 WAV 录音。也可选择先录音、停止后再翻译。
 - 重要内容只保存在当前浏览器，iPhone 与 iPad 不会自动同步。可手动导出到“文件”保存。
 - 只支持前台使用。切后台停止并保存，尽力请求屏幕常亮；不承诺锁屏、来电、系统强制结束时持续录音。
 
@@ -27,7 +31,7 @@
 
 1. 发布后，用 Safari 打开 HTTPS 网址，通过分享菜单选择“添加到主屏幕”。
 2. 从主屏幕打开，连接 Wi-Fi，点击“下载离线资源”。Safari 和主屏幕 App 的存储可能隔离，建议在主屏幕 App 中准备模型。
-3. 等待全部资源通过检查，再点“测试本机速度”。初次模型加载较慢；英文样本测试不代表中英混合识别质量。
+3. 等待全部资源通过检查，再点“测试本机速度”。测试包括英文录音识别与混合文本双向翻译，耗时包含模型加载；不代表中英混合语音准确率。每段切换模型会增加耗时；若跟不上录音，会保留原声并按顺序补齐。
 4. **先开启飞行模式，关闭并重新打开 App，录制一小段中文、英文和混合讲话**，验证本机实际表现。
 5. 课堂保持前台和屏幕亮着。停止后等待或点击“继续处理 / 重试”，然后导出文字与录音。
 
@@ -43,10 +47,22 @@ node tests/core.test.mjs
 node tests/offline.test.mjs
 node tests/capture.test.mjs
 node tests/db.test.mjs
+node tests/inference-client.test.mjs
+node tests/whisper-options.test.mjs
 node --check web/app.mjs
 node --check web/inference-worker.mjs
 node --check web/sw.js
 ```
+
+开发用真实模型检查（本机预先下载 `models.json` 所列文件，保持 `models/Xenova/...` 目录结构）：
+
+```sh
+node scripts/smoke_models.mjs /path/to/model-root asr
+node scripts/smoke_models.mjs /path/to/model-root zh
+node scripts/smoke_models.mjs /path/to/model-root en
+```
+
+该脚本直接执行生产用 Worker，拒绝所有网络请求，不使用在线 API。可另外传入 16 kHz 单声道 PCM16 WAV 路径及预期结果正则表达式。
 
 电脑本机预览：`python3 scripts/serve.py`，然后打开 `http://localhost:8765`。此服务只监听本机；不是手机安装入口。
 
@@ -58,9 +74,11 @@ node --check web/sw.js
 
 - `web/app.mjs`：页面状态、录音、持久化、顺序处理队列与导出。
 - `web/inference-worker.mjs`：本地语音识别与双向翻译；禁用远程模型加载。
+- `web/inference-client.mjs`：处理阶段切换、Worker 释放、错误与超时恢复。
+- `web/whisper-options.mjs`：让音频决定中英文语言提示，固定转写而非音频翻译。
 - `web/sw.js`：离线页面、模型与运行库缓存；缺失模型不会联网回退。
 - `web/core.mjs`：流式降采样、PCM/WAV、语言分段与时间格式。
 - `web/models.json`：固定提交版本的模型文件清单、字节数和可用的 SHA-256 元数据。
 - `web/runtime.json`：固定运行库大小和 SHA-256，`scripts/check.py` 校验部署文件。
 
-参考：[Transformers.js](https://huggingface.co/docs/transformers.js/en/index)、[WebKit 存储策略](https://webkit.org/blog/14403/updates-to-storage-policy/)、[GitHub Pages 与 HTTPS](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https)。
+参考：[Transformers.js](https://huggingface.co/docs/transformers.js/en/index)、[英译中模型说明](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh)、[WebKit 存储策略](https://webkit.org/blog/14403/updates-to-storage-policy/)、[GitHub Pages 与 HTTPS](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https)。

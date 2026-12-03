@@ -1,5 +1,6 @@
-import {pipeline, env} from './vendor/transformers.min.js';
+import {pipeline, env, LogitsProcessorList} from './vendor/transformers.min.js';
 import {languageRuns, trimOverlap} from './core.mjs';
+import {whisperOptions} from './whisper-options.mjs';
 
 env.allowRemoteModels = false;
 env.allowLocalModels = true;
@@ -15,13 +16,12 @@ const options = {device: 'wasm', dtype: 'q8', local_files_only: true};
 async function transcribe(samples, previous = '') {
   asr ??= await pipeline('automatic-speech-recognition', 'Xenova/whisper-base', options);
   // Automatic language detection; never force English or translate audio directly to English.
-  const result = await asr(samples, {task: 'transcribe', chunk_length_s: 30, return_timestamps: false});
+  const result = await asr(samples, whisperOptions(asr.model.generation_config, LogitsProcessorList));
   return trimOverlap(previous, result.text || '');
 }
-async function translate(text) {
+async function translate(text, target) {
+  if (!['zh', 'en'].includes(target)) throw new Error('请选择中文或英文');
   const runs = languageRuns(text);
-  const output = {zh: [], en: []};
-  for (const target of ['zh', 'en']) {
     const source = target === 'zh' ? 'en' : 'zh';
     const needed = runs.filter(r => r.lang === source);
     const translated = new Map();
@@ -35,14 +35,15 @@ async function translate(text) {
       }
       // Serial short requests cap memory and avoid silently truncating a long lecture.
       for (const run of needed) {
-        const result = await translator(run.text, {max_new_tokens: 256, num_beams: 1});
-        if (!result[0]?.translation_text) throw new Error('翻译模型未返回文字，请重试');
-        translated.set(run, result[0].translation_text);
+        // This OPUS English→Chinese checkpoint requires its target-language tag.
+        const input = target === 'zh' ? `>>cmn_Hans<< ${run.text.trim()}` : run.text.trim();
+        const result = await translator(input, {max_new_tokens: 256, num_beams: 1});
+        const value = result[0]?.translation_text?.trim();
+        if (!value) throw new Error(`翻译模型未返回“${run.text.trim().slice(0, 40)}”的译文，请重试`);
+        translated.set(run, value);
       }
     }
-    output[target] = runs.map(r => translated.get(r) ?? r.text).join(target === 'en' ? ' ' : '');
-  }
-  return {zh: output.zh, en: output.en};
+    return runs.map(r => translated.get(r) ?? r.text).join(target === 'en' ? ' ' : '');
 }
 
 // The caller sends one request at a time; never run multiple sessions concurrently.
@@ -51,15 +52,11 @@ self.onmessage = async ({data}) => {
   try {
     let value;
     if (action === 'transcribe') value = await transcribe(data.samples, data.previous);
-    else if (action === 'translate') value = await translate(data.text);
-    else if (action === 'benchmark') {
-      const begin = performance.now();
-      const text = await transcribe(data.samples);
-      const recognitionSeconds = (performance.now() - begin) / 1000;
-      const mixed = '我们今天学习 neural networks. The input is 输入信号。';
-      const translated = await translate(mixed);
-      value = {text, ...translated, recognitionSeconds, totalSeconds: (performance.now() - begin) / 1000, audioSeconds: data.samples.length / 16000};
-    } else throw new Error('未知处理请求');
+    else if (action === 'translate') {
+      // A previously open v1 tab may finish a request while its service worker updates.
+      value = data.target ? await translate(data.text, data.target) : {zh: await translate(data.text, 'zh'), en: await translate(data.text, 'en')};
+    }
+    else throw new Error('未知处理请求');
     self.postMessage({id, value});
   } catch (error) {
     self.postMessage({id, error: error.message || String(error)});

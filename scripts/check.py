@@ -15,4 +15,9 @@ for path in root.glob('*.mjs'):
     for relative in re.findall(r"(?:from\s*|import\s*)['\"](\.[^'\"]+)['\"]",path.read_text()):
         assert (path.parent/relative).is_file(), f'{path.name}: {relative}'
 assert 'env.allowRemoteModels = false' in (root/'inference-worker.mjs').read_text()
+html=(root/'index.html').read_text()
+ids=re.findall(r'\bid="([^"]+)"',html)
+assert len(ids)==len(set(ids)), 'Duplicate HTML control IDs'
+references=set(re.findall(r"\$\('([^']+)'\)",(root/'app.mjs').read_text()))
+assert references<=set(ids), f'Missing UI controls: {references-set(ids)}'
 print('Static bundle, offline shell, imports and runtime SHA-256 checks passed.')

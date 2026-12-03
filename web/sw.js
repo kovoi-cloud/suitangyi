@@ -1,8 +1,8 @@
-const VERSION = 'lecture-v1';
+const VERSION = 'lecture-v2';
 const SHELL = `${VERSION}-shell`;
-const MODELS = `${VERSION}-models`;
+const MODELS = 'lecture-v1-models'; // Keep already downloaded, pinned model files during app updates.
 const FILES = ['./', './index.html', './app.mjs', './core.mjs', './db.mjs', './style.css',
-  './capture-worklet.js', './inference-worker.mjs', './models.json', './runtime.json',
+  './capture-worklet.js', './inference-worker.mjs', './inference-client.mjs', './whisper-options.mjs', './models.json', './runtime.json',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './privacy.html'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));

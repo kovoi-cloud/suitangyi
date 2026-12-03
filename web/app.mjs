@@ -1,14 +1,16 @@
 import * as db from './db.mjs';
 import {SAMPLE_RATE, CHUNK_SECONDS, Downsampler, pcm16, floats, wavHeader, clock} from './core.mjs';
+import {LocalInference} from './inference-client.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v1-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v2-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
 let stream, context, capture, source, mute, resampler, wakeLock;
 let pending = new Float32Array(SAMPLE_RATE * CHUNK_SECONDS), offset = 0, writtenSamples = 0, sequence = 0;
-let writes = Promise.resolve(), unsaved = [], worker, requestId = 0, waiting = new Map();
-let workerFailure = null, flushResolver;
+let writes = Promise.resolve(), unsaved = [], flushResolver, queueRequested = false;
+let playbackURL, activeAudio, totalProcessingSeconds = 0, totalProcessedAudio = 0;
+const localInference = new LocalInference();
 
 function error(message) { $('error').hidden = false; $('error').textContent = message; }
 function clearError() { $('error').hidden = true; }
@@ -20,6 +22,7 @@ function controls() {
   $('benchmark').disabled = !offlineReady || starting || recording || stopping || processing || modelBusy;
   $('history').disabled = starting || recording || stopping || processing || unsaved.length > 0;
   $('title').disabled = starting || recording || stopping;
+  $('mode').disabled = starting || recording || stopping;
   for (const id of ['export-text', 'export-audio']) $(id).disabled = !current || recording || stopping;
   for (const id of ['delete', 'retry']) $(id).disabled = !current || starting || recording || stopping || processing || modelBusy;
 }
@@ -85,27 +88,12 @@ async function prepare() {
   } catch (e) { fail(e); }
   finally { modelBusy = false; controls(); }
 }
-function engine() {
-  if (worker) return worker;
-  worker = new Worker('./inference-worker.mjs', {type: 'module'});
-  worker.onmessage = ({data}) => {
-    const task = waiting.get(data.id); if (!task) return;
-    waiting.delete(data.id); data.error ? task.reject(new Error(data.error)) : task.resolve(data.value);
-  };
-  worker.onerror = e => {
-    workerFailure = new Error(`本机模型无法运行。设备可能内存不足或浏览器不兼容。录音仍保存在本机。${e.message || ''}`);
-    for (const task of waiting.values()) task.reject(workerFailure);
-    waiting.clear(); worker.terminate(); worker = null;
-  };
-  return worker;
-}
-function infer(action, data) {
-  const id = ++requestId;
-  return new Promise((resolve, reject) => {
-    waiting.set(id, {resolve, reject});
-    try { engine().postMessage({id, action, ...data}); }
-    catch (e) { waiting.delete(id); reject(e); }
-  });
+async function infer(action, data) {
+  if (action !== 'translate') return localInference.run(action, data);
+  // Recreate the worker between directions so ASR and MT never share a WASM heap.
+  const zh = await localInference.run('translate', {...data, target: 'zh'});
+  const en = await localInference.run('translate', {...data, target: 'en'});
+  return {zh, en};
 }
 async function benchmark() {
   modelBusy = true; controls(); clearError();
@@ -117,11 +105,16 @@ async function benchmark() {
     try { decoded = await audio.decodeAudioData(await response.arrayBuffer()); }
     finally { await audio.close(); }
     const samples = decoded.sampleRate === SAMPLE_RATE ? decoded.getChannelData(0) : new Downsampler(decoded.sampleRate).process(decoded.getChannelData(0));
-    const r = await infer('benchmark', {samples});
-    const ratio = r.recognitionSeconds / r.audioSeconds;
-    $('download-status').textContent = `样本 ${r.audioSeconds.toFixed(1)} 秒；识别 ${r.recognitionSeconds.toFixed(1)} 秒；含模型加载和双向翻译共 ${r.totalSeconds.toFixed(1)} 秒。${ratio > 1 ? '识别已慢于录音，课堂可能积压，建议先录音、课后处理。' : '英文样本速度通过，请再录一段中英混合讲话验证。'} 样本识别：${r.text}`;
+    const audioSeconds = samples.length / SAMPLE_RATE;
+    const begin = performance.now();
+    const text = await infer('transcribe', {samples: samples.slice()});
+    const recognitionSeconds = (performance.now() - begin) / 1000;
+    const translated = await infer('translate', {text: `我们今天学习 neural networks. The input is 输入信号。 ${text}`});
+    const totalSeconds = (performance.now() - begin) / 1000;
+    localInference.release();
+    $('download-status').textContent = `样本 ${audioSeconds.toFixed(1)} 秒；识别 ${recognitionSeconds.toFixed(1)} 秒；含模型加载和双向翻译共 ${totalSeconds.toFixed(1)} 秒。${totalSeconds > audioSeconds ? '完整流程慢于录音，课堂可能积压，可保留录音后继续处理。' : '样本速度通过，请再试录中英混合讲话。'}\n识别：${text}\n中文测试：${translated.zh}\nEnglish test: ${translated.en}`;
   } catch (e) { fail(e); }
-  finally { modelBusy = false; controls(); }
+  finally { localInference.release(); modelBusy = false; controls(); }
 }
 
 function receive(input) {
@@ -166,7 +159,8 @@ async function startRecording() {
     context = new AudioContext(); await context.resume();
     await context.audioWorklet.addModule('./capture-worklet.js');
     resampler = new Downsampler(context.sampleRate);
-    current = {id: crypto.randomUUID(), title: $('title').value.trim() || new Date().toLocaleString('zh-CN'), created: Date.now(), duration: 0};
+    activeAudio?.pause();
+    current = {id: crypto.randomUUID(), title: $('title').value.trim() || new Date().toLocaleString('zh-CN'), created: Date.now(), duration: 0, mode: $('mode').value};
     await db.saveSession(current);
     sequence = 0; writtenSamples = 0; offset = 0; unsaved = []; writes = Promise.resolve();
     capture = new AudioWorkletNode(context, 'lecture-capture');
@@ -204,7 +198,9 @@ async function stopRecording() {
   await refreshHistory(); await render(); controls(); void processQueue();
 }
 async function processQueue() {
-  if (processing || modelBusy || !current || !offlineReady || document.hidden) return;
+  if (processing) { queueRequested = true; return; }
+  if (modelBusy || !current || !offlineReady || document.hidden || (recording && current.mode === 'after')) return;
+  queueRequested = false;
   processing = true; controls();
   const sessionId = current.id;
   try {
@@ -236,8 +232,17 @@ async function processQueue() {
           chunk.original = energy === 0 ? '' : await infer('transcribe', {samples, previous: prev?.original || ''});
           chunk.status = 'transcribed'; await db.saveChunk(chunk); await render();
         }
-        if (chunk.original) Object.assign(chunk, await infer('translate', {text: chunk.original}));
+        if (chunk.original && !chunk.zh) {
+          chunk.zh = await localInference.run('translate', {text: chunk.original, target: 'zh'});
+          await db.saveChunk(chunk); await render();
+        }
+        if (chunk.original && !chunk.en) {
+          chunk.en = await localInference.run('translate', {text: chunk.original, target: 'en'});
+          await db.saveChunk(chunk); await render();
+        }
         chunk.status = 'done'; chunk.error = null; chunk.processingSeconds = (performance.now() - begin) / 1000;
+        totalProcessingSeconds += chunk.processingSeconds; totalProcessedAudio += chunk.duration;
+        $('speed-state').textContent = `最近处理 ${clock(totalProcessedAudio)} 录音，用时 ${clock(totalProcessingSeconds)}。${totalProcessingSeconds > totalProcessedAudio ? '处理慢于录音，原声仍会连续保存，文字按顺序补齐。' : '当前处理速度可跟上录音。'}`;
         await db.saveChunk(chunk); await render();
       } catch (e) {
         chunk.status = 'failed'; chunk.error = e.message;
@@ -246,7 +251,11 @@ async function processQueue() {
       }
     }
   } catch (e) { fail(e); }
-  finally { processing = false; controls(); }
+  finally {
+    processing = false; localInference.release(); controls();
+    // A saved tail can arrive while the final queue read is in progress.
+    if (queueRequested) { queueRequested = false; queueMicrotask(() => void processQueue()); }
+  }
 }
 async function refreshHistory() {
   const records = (await db.sessions()).sort((a,b) => b.created - a.created);
@@ -279,6 +288,19 @@ async function render() {
       column.append(textElement('p', c[key] || (c.status === 'done' && !c.original ? '（静音片段，录音已保留）' : '等待处理…'))); content.append(column);
     }
     article.append(content); if (c.error) article.append(textElement('p', c.error, 'muted'));
+    const replay = textElement('button', '回听这段', 'secondary playback');
+    replay.disabled = recording || stopping;
+    replay.onclick = async () => {
+      try {
+        activeAudio?.pause(); if (playbackURL) URL.revokeObjectURL(playbackURL);
+        const audio = (await db.getChunk(c.id)).audio;
+        playbackURL = URL.createObjectURL(new Blob([wavHeader(audio.byteLength / 2), audio], {type:'audio/wav'}));
+        activeAudio = $('playback-audio'); activeAudio.hidden = false; activeAudio.src = playbackURL;
+        $('playback-note').hidden = false; $('playback-note').textContent = `回听原声 ${clock(c.start)} – ${clock(c.start+c.duration)}`;
+        await activeAudio.play();
+      } catch (e) { fail(e); }
+    };
+    article.append(replay);
     $('transcript').append(article);
   }
 }
@@ -310,11 +332,11 @@ async function exportFile(type) {
 $('prepare').onclick = prepare; $('benchmark').onclick = benchmark;
 $('start').onclick = startRecording; $('stop').onclick = () => stopRecording().catch(fail);
 $('refresh').onclick = () => refreshHistory().catch(fail);
-$('history').onchange = async () => {current = (await db.sessions()).find(s => s.id === $('history').value); unsaved = []; controls(); await render();};
+$('history').onchange = async () => {activeAudio?.pause(); $('playback-audio').hidden = true; $('playback-note').hidden = true; current = (await db.sessions()).find(s => s.id === $('history').value); unsaved = []; controls(); await render();};
 $('export-text').onclick = () => exportFile('text').catch(fail);
 $('export-audio').onclick = () => exportFile('audio').catch(fail);
 $('retry').onclick = async () => {
-  clearError(); workerFailure = null;
+  clearError();
   for (const meta of await db.chunks(current.id)) if (meta.status === 'failed') {
     const c = await db.getChunk(meta.id); c.status = c.original === null ? 'pending' : 'transcribed'; await db.saveChunk(c);
   }
@@ -345,5 +367,8 @@ async function init() {
   $('download-status').textContent = offlineReady ? '本机缓存已通过检查。可开启飞行模式试用；已有课堂可点击继续处理。' : `需要约 ${Math.ceil(mb)} MB 下载，另外留出录音和运行空间。资源就绪前不会开始录音。`;
   $('queue-state').textContent = offlineReady ? '可以开始新录音，或继续处理已保存课堂' : '等待离线资源就绪';
   controls();
+  const estimate = await navigator.storage?.estimate?.();
+  const available = estimate?.quota ? Math.max(0, estimate.quota - estimate.usage) / 1073741824 : null;
+  $('storage-state').textContent = `${window.matchMedia('(display-mode: standalone)').matches ? '已从主屏幕打开' : 'Safari 网页模式'} · ${navigator.onLine ? '当前在线，准备后可断网' : '当前离线'}${available === null ? '' : ` · 浏览器可用配额约 ${available.toFixed(1)} GB（不是手机实际剩余容量）`}。录音约占 115 MB / 小时。`;
 }
 init().catch(fail);

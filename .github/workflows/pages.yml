@@ -27,6 +27,14 @@ jobs:
         run: python3 scripts/prepare_runtime.py
       - name: Check static offline bundle
         run: python3 scripts/check.py
+      - name: Set up test runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check recording, storage and inference coordination
+        run: |
+          npm install --ignore-scripts --package-lock=false
+          npm test
       - name: Include third-party attribution
         run: cp THIRD_PARTY.md web/THIRD_PARTY.md
       - name: Configure Pages
