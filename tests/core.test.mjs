@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Downsampler, wavHeader, pcm16, floats, languageRuns, trimOverlap, clock} from '../web/core.mjs';
+import {Downsampler, wavHeader, pcm16, floats, languageRuns, trimOverlap, clock, formatTranslatedRun} from '../web/core.mjs';
 
 test('streaming 44.1/48 kHz conversion keeps exact 16 kHz duration over arbitrary microphone blocks', () => {
   for (const rate of [44100, 48000, 96000]) {
@@ -46,4 +46,10 @@ test('overlap removes only a substantial exact prefix; short repeated words rema
 });
 test('long lecture clocks do not wrap after an hour', () => {
   assert.equal(clock(7384), '02:03:04'); assert.equal(clock(-1), '00:00:00');
+});
+test('translated phrases retain explicit sentence boundaries beside untranslated speech',()=>{
+  assert.equal(formatTranslatedRun('Nice to meet you. ','很高兴认识你','zh')+'今天是星期五','很高兴认识你。 今天是星期五');
+  assert.equal(formatTranslatedRun('neural networks','神经网络','zh'),'神经网络');
+  assert.equal(formatTranslatedRun('Good morning.','早上好。','zh'),'早上好。');
+  assert.equal(formatTranslatedRun('今天是星期五。','Today is Friday','en'),'Today is Friday.');
 });

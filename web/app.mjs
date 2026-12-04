@@ -4,7 +4,7 @@ import {LocalInference} from './inference-client.mjs';
 import {downloadResources} from './downloads.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v4-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v5-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
@@ -30,6 +30,7 @@ function controls() {
   for (const id of ['speech-language', 'execution']) $(id).disabled = starting || recording || stopping || processing || modelBusy;
   for (const id of ['export-text', 'export-audio']) $(id).disabled = !current || recording || stopping;
   for (const id of ['delete', 'retry', 'retranscribe']) $(id).disabled = !current || starting || recording || stopping || processing || modelBusy || unsaved.length > 0;
+  $('retranscribe').disabled ||= !offlineReady;
 }
 
 async function startServiceWorker() {
@@ -288,6 +289,8 @@ async function render() {
     if (c.timings) {
       const seconds = t => t ? ((t.loadMs + t.inferenceMs) / 1000).toFixed(1) : '—';
       article.append(textElement('p', `识别 ${seconds(c.timings.asr)} 秒 · 中文 ${seconds(c.timings.zh)} 秒 · 英文 ${seconds(c.timings.en)} 秒（含首次载入）`, 'muted'));
+      if (c.timings.asr?.segments > 1) article.append(textElement('p', `按停顿分为 ${c.timings.asr.segments} 段识别`, 'muted'));
+      if (c.timings.asr?.inputPeak < 0.02) article.append(textElement('p', '录音信号偏弱，建议靠近说话者。原始录音已保留。', 'muted'));
     }
     const content = document.createElement('div'); content.className = 'segment-content' + (view !== 'all' ? ' single' : '');
     for (const key of view === 'all' ? ['original','zh','en'] : [view]) {
@@ -353,6 +356,7 @@ $('retry').onclick = async () => {
   void processQueue();
 };
 $('retranscribe').onclick = async () => {
+  if (!offlineReady || !await checkResources()) { fail(new Error('离线资源未就绪，请先检查或补充下载。现有文字未修改。')); return; }
   if (!confirm('按当前识别语言重新处理这堂课？现有文字将被替换，原始录音保留。建议先导出当前文字。')) return;
   modelBusy = true; controls(); clearError();
   try {

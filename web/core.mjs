@@ -86,3 +86,12 @@ export function trimOverlap(previous, current) {
   }
   return current.trim();
 }
+
+export function formatTranslatedRun(original, translated, target) {
+  let value = translated.trim();
+  const ending = original.trimEnd().at(-1);
+  const punctuation = target === 'zh' ? {'.':'。','!':'！','?':'？',',':'，',';':'；',':':'：','。':'。','！':'！','？':'？','，':'，','；':'；','：':'：'} : {'。':'.','！':'!','？':'?','，':',','；':';','：':':','.':'.','!':'!','?':'?',',':',',';':';',':':':'};
+  if (punctuation[ending] && !/[.!?,;:。！？，；：]$/u.test(value)) value += punctuation[ending];
+  if (target === 'zh') return (original.match(/^\s*/u)?.[0] || '') + value + (original.match(/\s*$/u)?.[0] || '');
+  return value;
+}

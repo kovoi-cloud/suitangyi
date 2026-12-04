@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {whisperOptions} from '../web/whisper-options.mjs';
+import {whisperOptions, cleanWhisperText} from '../web/whisper-options.mjs';
 
 class List extends Array {}
 const config = {decoder_start_token_id: 5, lang_to_id: {'<|zh|>': 1, '<|en|>': 2}, task_to_id: {transcribe: 3}, no_timestamps_token_id: 4};
@@ -28,6 +28,11 @@ test('force transcription rather than translation, then allow normal multilingua
 });
 test('reject an incompatible model config', () => {
   assert.throws(() => whisperOptions({}, List), /配置不完整/);
+});
+test('Whisper blank-audio annotations are not presented as lecture speech',()=>{
+  assert.equal(cleanWhisperText(' [BLANK_AUDIO] '),'');
+  assert.equal(cleanWhisperText('Good morning. [BLANK_AUDIO]'),'Good morning.');
+  assert.equal(cleanWhisperText('Today we study audio signals.'),'Today we study audio signals.');
 });
 test('explicit English and Chinese modes override a wrong language score without constraining text tokens',()=>{
   for(const [language,chosen] of [['en',2],['zh',1]]) {

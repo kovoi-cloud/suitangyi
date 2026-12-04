@@ -28,9 +28,9 @@
     <div class="section-heading"><h2>课堂录音</h2><span id="record-state">尚未开始</span></div>
     <label for="title">课堂名称</label><input id="title" placeholder="例如：周四 · Robotics" maxlength="100">
     <label for="mode">处理方式</label><select id="mode"><option value="live">边录音边识别、翻译</option><option value="after">先录音，停止后再识别、翻译</option></select>
-    <label for="speech-language">识别语言</label><select id="speech-language"><option value="mixed">中英混合 · 自动判断</option><option value="en">英语 · 用于整段英语</option><option value="zh">中文 · 用于整段中文</option></select>
+    <label for="speech-language">识别语言</label><select id="speech-language"><option value="mixed">中英混合 · 按停顿分段，较慢</option><option value="mixed-fast">中英混合 · 整段识别，较快</option><option value="en">英语 · 用于整段英语</option><option value="zh">中文 · 用于整段中文</option></select>
     <label for="execution">运行方式</label><select id="execution"><option value="warm">流畅 · 连续录音时复用模型</option><option value="compact">省内存 · 每阶段重新载入，较慢</option></select>
-    <p class="muted">整段英语经常识别错时，请先试“英语”。中英夹杂课堂使用“中英混合”。流畅模式占用更多运行内存，若页面自行退出，请改用省内存模式。</p>
+    <p class="muted">混合讲话可按停顿分段，让每个短句分别判断中英文；这种方式更慢，可能积压。整段英语请选“英语”。流畅模式占用更多运行内存，若页面自行退出，请改用省内存模式。</p>
     <div class="recorder"><span class="record-light" id="record-light"></span><span class="timer" id="timer">00:00:00</span><meter id="level" min="0" max="1" value="0" aria-label="麦克风音量"></meter></div>
     <div class="actions"><button id="start" disabled>开始录音与翻译</button><button id="stop" class="danger" disabled>停止并保存</button></div>
     <p class="muted">约每 10 秒处理一段；译文会有延迟。原始录音先存到本机，再排队识别。请保持前台和屏幕亮起；切换应用将停止并保存。</p>
@@ -48,6 +48,6 @@
     <div class="tabs" role="tablist" aria-label="文字显示语言"><button role="tab" aria-selected="true" data-view="all">对照</button><button role="tab" aria-selected="false" data-view="original">原文</button><button role="tab" aria-selected="false" data-view="zh">中文</button><button role="tab" aria-selected="false" data-view="en">English</button></div>
     <div id="transcript" aria-live="polite"><div class="empty"><span aria-hidden="true">◉</span><h3>每一段课堂，都有迹可循</h3><p>准备好资源后开始录音，原文和译文会逐段出现在这里。</p></div></div>
   </section>
-  <footer>随堂译 0.4 · 无账号 · 无 API 密钥 · 录音和译文不上传<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
+  <footer>随堂译 0.5 · 无账号 · 无 API 密钥 · 录音和译文不上传<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
 </main><script type="module" src="./app.mjs"></script>
 </body></html>

@@ -1,6 +1,7 @@
 // Transformers.js 3.8.1 otherwise inserts an English language token even when
 // language is omitted. Let Whisper choose zh/en from audio, then force the
 // transcription task (never audio translation) and disable timestamp tokens.
+export const cleanWhisperText = text => String(text || '').replace(/\[BLANK_AUDIO\]/gi, '').trim();
 export function whisperOptions(config, LogitsProcessorList, language = 'mixed') {
   if (!['mixed', 'en', 'zh'].includes(language)) throw new Error('未知识别语言');
   const start = config.decoder_start_token_id;

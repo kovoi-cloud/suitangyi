@@ -1,6 +1,7 @@
 import {pipeline, env, LogitsProcessorList} from './vendor/transformers.min.js';
-import {languageRuns, trimOverlap} from './core.mjs';
-import {whisperOptions} from './whisper-options.mjs';
+import {languageRuns, trimOverlap, formatTranslatedRun} from './core.mjs';
+import {whisperOptions, cleanWhisperText} from './whisper-options.mjs';
+import {prepareSpeech, speechSegments} from './audio-preprocess.mjs';
 
 env.allowRemoteModels = false;
 env.allowLocalModels = true;
@@ -15,6 +16,10 @@ let asr, translator, direction;
 const translationCache = new Map();
 const options = {device: 'wasm', dtype: 'q8', local_files_only: true};
 async function transcribe(samples, previous = '', language = 'mixed', report = () => {}, metrics = {}) {
+  if (!['mixed', 'mixed-fast', 'en', 'zh'].includes(language)) throw new Error('未知识别语言');
+  const prepared = prepareSpeech(samples);
+  metrics.inputPeak = prepared.peak; metrics.inputGain = prepared.gain;
+  if (!prepared.peak) {metrics.loadMs = 0; metrics.inferenceMs = 0; metrics.segments = 0; return '';}
   const begin = performance.now();
   if (!asr) {
     report({stage: 'loading', text: '首次载入语音模型…'});
@@ -23,10 +28,18 @@ async function transcribe(samples, previous = '', language = 'mixed', report = (
   metrics.loadMs = performance.now() - begin;
   report({stage: 'inference', text: `正在识别${language === 'en' ? '英语' : language === 'zh' ? '中文' : '中英混合语音'}…`});
   const inference = performance.now();
-  // Automatic language detection; never force English or translate audio directly to English.
-  const result = await asr(samples, whisperOptions(asr.model.generation_config, LogitsProcessorList, language));
+  const ranges = language === 'mixed' ? speechSegments(prepared.samples) : [{start: 0, end: samples.length}];
+  metrics.segments = ranges.length;
+  const texts = [];
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.length > 1) report({stage: 'inference', text: `按停顿识别中英混合语音 ${i+1}/${ranges.length}…`});
+    const {start, end} = ranges[i];
+    const result = await asr(prepared.samples.subarray(start, end), whisperOptions(asr.model.generation_config, LogitsProcessorList, language === 'mixed-fast' ? 'mixed' : language));
+    const text = cleanWhisperText(result.text);
+    if (text) texts.push(text);
+  }
   metrics.inferenceMs = performance.now() - inference;
-  return trimOverlap(previous, result.text || '');
+  return trimOverlap(previous, texts.join(' '));
 }
 async function translate(text, target, report = () => {}, metrics = {}) {
   if (!['zh', 'en'].includes(target)) throw new Error('请选择中文或英文');
@@ -58,8 +71,9 @@ async function translate(text, target, report = () => {}, metrics = {}) {
         const result = await translator(input, {max_new_tokens: 256, num_beams: 1});
         const value = result[0]?.translation_text?.trim();
         if (!value) throw new Error(`翻译模型未返回“${run.text.trim().slice(0, 40)}”的译文，请重试`);
-        translated.set(run, value);
-        translationCache.set(`${source}:${run.text}`, value);
+        const formatted = formatTranslatedRun(run.text, value, target);
+        translated.set(run, formatted);
+        translationCache.set(`${source}:${run.text}`, formatted);
         if (translationCache.size > 64) translationCache.delete(translationCache.keys().next().value);
       }
     }
