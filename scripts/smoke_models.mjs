@@ -1,6 +1,6 @@
 // Development-only check of the actual production inference worker with real WASM.
 // No browser or microphone. All network access is rejected.
-// node scripts/smoke_models.mjs /path/to/model-root asr|zh|en [16k-mono-pcm16.wav] [expected-regex]
+// node scripts/smoke_models.mjs /path/to/model-root asr|zh|en [16k-mono-pcm16.wav] [expected-regex] [--repeat] [--language=en]
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -8,6 +8,9 @@ import {performance} from 'node:perf_hooks';
 import {floats} from '../web/core.mjs';
 
 const modelRoot = process.argv[2], phase = process.argv[3];
+const extra = process.argv.slice(4).filter(arg => !arg.startsWith('--'));
+const language = process.argv.find(arg => arg.startsWith('--language='))?.split('=')[1] || 'mixed';
+const text = process.argv.find(arg => arg.startsWith('--text='))?.slice(7);
 if (!modelRoot || !['asr','zh','en'].includes(phase)) throw new Error('Provide local model root and asr|zh|en');
 const originalProcess = globalThis.process;
 globalThis.WorkerGlobalScope = Object; globalThis.self = globalThis;
@@ -34,7 +37,7 @@ try {
   const begin = performance.now();
   let data;
   if (phase === 'asr') {
-    const file = await fs.readFile(process.argv[4] || new URL('../web/benchmark.wav',import.meta.url));
+    const file = await fs.readFile(extra[0] || new URL('../web/benchmark.wav',import.meta.url));
     if (file.readUInt16LE(20)!==1 || file.readUInt16LE(22)!==1 || file.readUInt32LE(24)!==16000 || file.readUInt16LE(34)!==16) throw new Error('Expected mono 16 kHz PCM16 WAV');
     let dataAt = 12, bytes;
     while (dataAt + 8 <= file.length) {
@@ -43,13 +46,24 @@ try {
       dataAt += 8+size+(size%2);
     }
     if (!bytes) throw new Error('Missing WAV data');
-    data = {action:'transcribe',samples:floats(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))};
+    data = {action:'transcribe',language,samples:floats(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))};
   } else data = {action:'translate',target:phase,text:'今天我们学习机器人和 neural networks. The input is 输入信号。'};
+  if (phase !== 'asr' && text) data.text = text;
   await self.onmessage({data:{id:1,...data}});
   if (reply?.error) throw new Error(reply.error);
   const result = reply?.value;
-  const expected = process.argv[5] || (phase==='asr'?'country':phase==='zh'?'神经|网络':'robot');
+  const expected = extra[1] || (phase==='asr'?'country':phase==='zh'?'神经|网络':'robot');
   if (typeof result !== 'string' || !new RegExp(expected,'iu').test(result)) throw new Error(`Unexpected output: ${result}`);
-  if (phase !== 'asr' && !/输入|input/i.test(result)) throw new Error('Mixed input lost its final clause');
-  console.log(JSON.stringify({phase,result,seconds:(performance.now()-begin)/1000,modelReads,network:'prohibited'}));
+  if (phase !== 'asr' && !text && !/输入|input/i.test(result)) throw new Error('Mixed input lost its final clause');
+  console.log(JSON.stringify({phase,result,seconds:(performance.now()-begin)/1000,metrics:reply.metrics,modelReads,network:'prohibited'}));
+  if (process.argv.includes('--repeat')) {
+    const reads = modelReads, warmBegin = performance.now();
+    // Use a fresh translation sentence so this checks model reuse, not the phrase cache.
+    if (phase === 'zh') data.text = 'The next lecture is about linear algebra and robot control.';
+    if (phase === 'en') data.text = '下一堂课学习线性代数和机器人控制。';
+    await self.onmessage({data:{id:2,...data}});
+    if (reply?.error || typeof reply?.value !== 'string' || !reply.value.trim()) throw new Error(reply?.error || 'Repeated inference returned no text');
+    if (modelReads !== reads) throw new Error('Warm inference unexpectedly re-read model files');
+    console.log(JSON.stringify({phase:'warm-'+phase,result:reply.value,seconds:(performance.now()-warmBegin)/1000,metrics:reply.metrics,additionalModelReads:modelReads-reads,network:'prohibited'}));
+  }
 } catch (error) {console.error('Real model check failed:',error.message); originalProcess.exitCode = 1;}

@@ -29,3 +29,13 @@ test('force transcription rather than translation, then allow normal multilingua
 test('reject an incompatible model config', () => {
   assert.throws(() => whisperOptions({}, List), /配置不完整/);
 });
+test('explicit English and Chinese modes override a wrong language score without constraining text tokens',()=>{
+  for(const [language,chosen] of [['en',2],['zh',1]]) {
+    const data=Float32Array.of(99,language==='en'?9:1,language==='en'?1:9,99,99,99);
+    const process=whisperOptions(config,List,language).logits_processor[0];
+    process([[5]],[{data}]);assert.equal(data[chosen],0);assert.equal(data.filter(Number.isFinite).length,1);
+    const textScores=Float32Array.of(1,2,3,4,5,6),saved=textScores.slice();
+    process([[5,chosen,3,4]],[{data:textScores}]);assert.deepEqual(textScores,saved);
+  }
+  assert.throws(()=>whisperOptions(config,List,'unsupported'),/未知识别语言/);
+});

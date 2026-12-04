@@ -57,7 +57,7 @@ test('cached models and pages work offline under a subdirectory deployment', asy
   sw.maps.get('lecture-v1-models').set('https://example.com/translator/models/check',new Response('local-model'));
   assert.equal(await (await sw.request('models/check')).text(),'local-model');
   await sw.request('missing');
-  sw.maps.get('lecture-v3-shell').set('https://example.com/translator/index.html',new Response('local-shell'));
+  sw.maps.get('lecture-v4-shell').set('https://example.com/translator/index.html',new Response('local-shell'));
   assert.equal(await (await sw.request('page',{mode:'navigate'})).text(),'local-shell');
   assert.equal(sw.calls(),1); // the unrelated explicit asset request above
 });

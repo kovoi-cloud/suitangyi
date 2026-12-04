@@ -4,7 +4,7 @@ import {LocalInference} from './inference-client.mjs';
 import {downloadResources} from './downloads.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v3-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v4-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
@@ -12,7 +12,7 @@ let stream, context, capture, source, mute, resampler, wakeLock;
 let pending = new Float32Array(SAMPLE_RATE * CHUNK_SECONDS), offset = 0, writtenSamples = 0, sequence = 0;
 let writes = Promise.resolve(), unsaved = [], flushResolver, queueRequested = false;
 let playbackURL, activeAudio, totalProcessingSeconds = 0, totalProcessedAudio = 0;
-const localInference = new LocalInference();
+const localInference = new LocalInference({onProgress: state => { $('inference-state').textContent = state.text; }});
 
 function error(message) { $('error').hidden = false; $('error').textContent = message; }
 function clearError() { $('error').hidden = true; }
@@ -27,8 +27,9 @@ function controls() {
   $('history').disabled = starting || recording || stopping || processing || unsaved.length > 0;
   $('title').disabled = starting || recording || stopping;
   $('mode').disabled = starting || recording || stopping;
+  for (const id of ['speech-language', 'execution']) $(id).disabled = starting || recording || stopping || processing || modelBusy;
   for (const id of ['export-text', 'export-audio']) $(id).disabled = !current || recording || stopping;
-  for (const id of ['delete', 'retry']) $(id).disabled = !current || starting || recording || stopping || processing || modelBusy;
+  for (const id of ['delete', 'retry', 'retranscribe']) $(id).disabled = !current || starting || recording || stopping || processing || modelBusy || unsaved.length > 0;
 }
 
 async function startServiceWorker() {
@@ -81,13 +82,14 @@ async function prepare() {
 }
 async function infer(action, data) {
   if (action !== 'translate') return localInference.run(action, data);
-  // Recreate the worker between directions so ASR and MT never share a WASM heap.
+  // Warm mode retains the recognizer and the most recently used MT direction.
   const zh = await localInference.run('translate', {...data, target: 'zh'});
   const en = await localInference.run('translate', {...data, target: 'en'});
   return {zh, en};
 }
 async function benchmark() {
   modelBusy = true; controls(); clearError();
+  localInference.setMode($('execution').value);
   $('download-status').textContent = '测试中：第一次加载模型可能需要几分钟，请保持前台…';
   try {
     const response = await fetch('./benchmark.wav');
@@ -98,14 +100,14 @@ async function benchmark() {
     const samples = decoded.sampleRate === SAMPLE_RATE ? decoded.getChannelData(0) : new Downsampler(decoded.sampleRate).process(decoded.getChannelData(0));
     const audioSeconds = samples.length / SAMPLE_RATE;
     const begin = performance.now();
-    const text = await infer('transcribe', {samples: samples.slice()});
+    const text = await infer('transcribe', {samples: samples.slice(), language: 'en'});
     const recognitionSeconds = (performance.now() - begin) / 1000;
     const translated = await infer('translate', {text: `我们今天学习 neural networks. The input is 输入信号。 ${text}`});
     const totalSeconds = (performance.now() - begin) / 1000;
     localInference.release();
     $('download-status').textContent = `样本 ${audioSeconds.toFixed(1)} 秒；识别 ${recognitionSeconds.toFixed(1)} 秒；含模型加载和双向翻译共 ${totalSeconds.toFixed(1)} 秒。${totalSeconds > audioSeconds ? '完整流程慢于录音，课堂可能积压，可保留录音后继续处理。' : '样本速度通过，请再试录中英混合讲话。'}\n识别：${text}\n中文测试：${translated.zh}\nEnglish test: ${translated.en}`;
   } catch (e) { fail(e); }
-  finally { localInference.release(); modelBusy = false; controls(); }
+  finally { localInference.release(); $('inference-state').textContent = '速度测试结束'; modelBusy = false; controls(); }
 }
 
 function receive(input) {
@@ -145,13 +147,15 @@ async function startRecording() {
   try {
     if (!await checkResources()) { offlineReady = false; throw new Error('离线资源缺失。请连接 Wi-Fi 重新下载。'); }
     // Call getUserMedia from a user gesture; do not use the browser's cloud speech service.
-    stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: true}, video: false});
+    stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true}, video: false});
     if (document.hidden) throw new Error('请回到应用前台再开始录音。');
     context = new AudioContext(); await context.resume();
     await context.audioWorklet.addModule('./capture-worklet.js');
     resampler = new Downsampler(context.sampleRate);
     activeAudio?.pause();
-    current = {id: crypto.randomUUID(), title: $('title').value.trim() || new Date().toLocaleString('zh-CN'), created: Date.now(), duration: 0, mode: $('mode').value};
+    current = {id: crypto.randomUUID(), title: $('title').value.trim() || new Date().toLocaleString('zh-CN'), created: Date.now(), duration: 0, mode: $('mode').value,
+      language: $('speech-language').value, execution: $('execution').value};
+    localInference.setMode(current.execution);
     await db.saveSession(current);
     sequence = 0; writtenSamples = 0; offset = 0; unsaved = []; writes = Promise.resolve();
     capture = new AudioWorkletNode(context, 'lecture-capture');
@@ -195,6 +199,7 @@ async function processQueue() {
   processing = true; controls();
   const sessionId = current.id;
   try {
+    localInference.setMode(current.execution || $('execution').value);
     while (true) {
       if (document.hidden || current?.id !== sessionId) break;
       const list = (await db.chunks(sessionId)).sort((a,b) => a.sequence - b.sequence);
@@ -207,6 +212,7 @@ async function processQueue() {
       const remaining = list.filter(c => c.status !== 'done').reduce((s,c) => s + c.duration, 0);
       $('queue-state').textContent = `本机处理中 · 待处理录音 ${clock(remaining)} · 当前 ${clock(chunk.start)}，原声已保存`;
       const begin = performance.now();
+      chunk.timings ||= {};
       try {
         if (chunk.original === null) {
           const prev = list.find(c => c.sequence === chunk.sequence - 1);
@@ -220,15 +226,18 @@ async function processQueue() {
           }
           let energy = 0; for (const s of samples) energy += s * s;
           // Skip digital silence only; quiet speech must still be sent to the local recognizer.
-          chunk.original = energy === 0 ? '' : await infer('transcribe', {samples, previous: prev?.original || ''});
+          chunk.original = energy === 0 ? '' : await infer('transcribe', {samples, previous: prev?.original || '', language: current.language || 'mixed'});
+          if (energy !== 0) chunk.timings.asr = localInference.lastMetrics;
           chunk.status = 'transcribed'; await db.saveChunk(chunk); await render();
         }
         if (chunk.original && !chunk.zh) {
           chunk.zh = await localInference.run('translate', {text: chunk.original, target: 'zh'});
+          chunk.timings.zh = localInference.lastMetrics;
           await db.saveChunk(chunk); await render();
         }
         if (chunk.original && !chunk.en) {
           chunk.en = await localInference.run('translate', {text: chunk.original, target: 'en'});
+          chunk.timings.en = localInference.lastMetrics;
           await db.saveChunk(chunk); await render();
         }
         chunk.status = 'done'; chunk.error = null; chunk.processingSeconds = (performance.now() - begin) / 1000;
@@ -243,7 +252,10 @@ async function processQueue() {
     }
   } catch (e) { fail(e); }
   finally {
-    processing = false; localInference.release(); controls();
+    processing = false;
+    if (document.hidden || localInference.mode === 'compact' || (!recording && !stopping)) localInference.release();
+    $('inference-state').textContent = recording && localInference.worker ? '模型已保留，等待下一段录音' : '本轮处理结束';
+    controls();
     // A saved tail can arrive while the final queue read is in progress.
     if (queueRequested) { queueRequested = false; queueMicrotask(() => void processQueue()); }
   }
@@ -273,6 +285,10 @@ async function render() {
     const article = document.createElement('article'); article.className = 'segment';
     const status = {pending:'等待识别',transcribed:'原文已保存，等待翻译',failed:'处理失败 · 可以重试',done:'已完成'}[c.status];
     article.append(textElement('div', `${clock(c.start)} – ${clock(c.start + c.duration)} · ${status}`, 'segment-top'));
+    if (c.timings) {
+      const seconds = t => t ? ((t.loadMs + t.inferenceMs) / 1000).toFixed(1) : '—';
+      article.append(textElement('p', `识别 ${seconds(c.timings.asr)} 秒 · 中文 ${seconds(c.timings.zh)} 秒 · 英文 ${seconds(c.timings.en)} 秒（含首次载入）`, 'muted'));
+    }
     const content = document.createElement('div'); content.className = 'segment-content' + (view !== 'all' ? ' single' : '');
     for (const key of view === 'all' ? ['original','zh','en'] : [view]) {
       const column = document.createElement('div'); column.append(textElement('h3', labels[key]));
@@ -329,9 +345,27 @@ $('export-text').onclick = () => exportFile('text').catch(fail);
 $('export-audio').onclick = () => exportFile('audio').catch(fail);
 $('retry').onclick = async () => {
   clearError();
+  current.execution = $('execution').value;
+  await db.saveSession(current);
   for (const meta of await db.chunks(current.id)) if (meta.status === 'failed') {
     const c = await db.getChunk(meta.id); c.status = c.original === null ? 'pending' : 'transcribed'; await db.saveChunk(c);
   }
+  void processQueue();
+};
+$('retranscribe').onclick = async () => {
+  if (!confirm('按当前识别语言重新处理这堂课？现有文字将被替换，原始录音保留。建议先导出当前文字。')) return;
+  modelBusy = true; controls(); clearError();
+  try {
+    current.language = $('speech-language').value; current.execution = $('execution').value;
+    await db.saveSession(current);
+    for (const meta of await db.chunks(current.id)) {
+      const chunk = await db.getChunk(meta.id);
+      chunk.original = null; chunk.zh = ''; chunk.en = ''; chunk.status = 'pending'; chunk.error = null; chunk.timings = {};
+      await db.saveChunk(chunk);
+    }
+    await render();
+  } catch (e) { fail(e); }
+  finally { modelBusy = false; controls(); }
   void processQueue();
 };
 $('delete').onclick = async () => {

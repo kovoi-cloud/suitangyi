@@ -16,7 +16,7 @@
   <section class="card" id="setup-panel">
     <div class="section-heading"><h2>准备离线使用</h2><span id="setup-state">首次需要 Wi-Fi</span></div>
     <p>先下载语音和中英翻译模型。完成后可以开启飞行模式使用。下载前请确认连接了 Wi-Fi；网页无法替你限制手机的蜂窝网络。</p>
-    <p class="muted">为 iPhone 15 Pro / iOS 26 调整模型处理方式：识别与两种译文分阶段运行，降低同时占用的内存。首次请测试速度，并留出至少 1 GB 存储空间。</p>
+    <p class="muted">首次请测试速度，并留出至少 1 GB 存储空间。已下载模型可直接复用，升级程序无需重新下载模型。</p>
     <p id="storage-state" class="muted">正在检查本机存储与浏览器…</p>
     <label for="download-source">下载来源</label><select id="download-source"><option value="site">网站线路（优先尝试）</option><option value="origin">Hugging Face 原站</option></select>
     <p class="muted">最多同时下载两个文件；一条线路失败会尝试另一条。重试会跳过已完成文件，未完成的文件需重新下载。不同 Wi-Fi 下速度可能不同。</p>
@@ -28,22 +28,26 @@
     <div class="section-heading"><h2>课堂录音</h2><span id="record-state">尚未开始</span></div>
     <label for="title">课堂名称</label><input id="title" placeholder="例如：周四 · Robotics" maxlength="100">
     <label for="mode">处理方式</label><select id="mode"><option value="live">边录音边识别、翻译</option><option value="after">先录音，停止后再识别、翻译</option></select>
+    <label for="speech-language">识别语言</label><select id="speech-language"><option value="mixed">中英混合 · 自动判断</option><option value="en">英语 · 用于整段英语</option><option value="zh">中文 · 用于整段中文</option></select>
+    <label for="execution">运行方式</label><select id="execution"><option value="warm">流畅 · 连续录音时复用模型</option><option value="compact">省内存 · 每阶段重新载入，较慢</option></select>
+    <p class="muted">整段英语经常识别错时，请先试“英语”。中英夹杂课堂使用“中英混合”。流畅模式占用更多运行内存，若页面自行退出，请改用省内存模式。</p>
     <div class="recorder"><span class="record-light" id="record-light"></span><span class="timer" id="timer">00:00:00</span><meter id="level" min="0" max="1" value="0" aria-label="麦克风音量"></meter></div>
     <div class="actions"><button id="start" disabled>开始录音与翻译</button><button id="stop" class="danger" disabled>停止并保存</button></div>
     <p class="muted">约每 10 秒处理一段；译文会有延迟。原始录音先存到本机，再排队识别。请保持前台和屏幕亮起；切换应用将停止并保存。</p>
     <p id="queue-state" role="status">等待离线资源就绪</p>
     <p id="speed-state" class="muted">原声每约 10 秒自动保存；停止时保存末尾片段。</p>
+    <p id="inference-state" class="muted" role="status">首次载入模型后，流畅模式会在连续录音期间保留模型。</p>
   </section>
   <div id="error" class="error" role="alert" hidden></div>
   <section class="card notes">
     <div class="section-heading"><h2>我的课堂</h2><button id="refresh" class="text-button">刷新</button></div>
     <label for="history">选择已保存的课堂</label><select id="history"><option value="">还没有课堂记录</option></select>
-    <div class="actions export"><button id="export-text" class="secondary" disabled>导出文字</button><button id="export-audio" class="secondary" disabled>导出录音 WAV</button><button id="retry" class="secondary" disabled>继续处理 / 重试</button><button id="delete" class="text-button" disabled>删除课堂</button></div>
+    <div class="actions export"><button id="export-text" class="secondary" disabled>导出文字</button><button id="export-audio" class="secondary" disabled>导出录音 WAV</button><button id="retry" class="secondary" disabled>继续处理 / 重试</button><button id="retranscribe" class="secondary" disabled>按新设置重新识别</button><button id="delete" class="text-button" disabled>删除课堂</button></div>
     <p id="session-info" class="muted"></p>
     <p id="playback-note" class="muted" hidden></p><audio id="playback-audio" controls hidden></audio>
     <div class="tabs" role="tablist" aria-label="文字显示语言"><button role="tab" aria-selected="true" data-view="all">对照</button><button role="tab" aria-selected="false" data-view="original">原文</button><button role="tab" aria-selected="false" data-view="zh">中文</button><button role="tab" aria-selected="false" data-view="en">English</button></div>
     <div id="transcript" aria-live="polite"><div class="empty"><span aria-hidden="true">◉</span><h3>每一段课堂，都有迹可循</h3><p>准备好资源后开始录音，原文和译文会逐段出现在这里。</p></div></div>
   </section>
-  <footer>随堂译 0.3 · 无账号 · 无 API 密钥 · 录音和译文不上传<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
+  <footer>随堂译 0.4 · 无账号 · 无 API 密钥 · 录音和译文不上传<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
 </main><script type="module" src="./app.mjs"></script>
 </body></html>
