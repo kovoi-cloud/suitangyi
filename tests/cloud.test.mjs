@@ -5,6 +5,22 @@ import {CloudInference, gatewayURL} from '../web/cloud-client.mjs';
 import {wavHeader} from '../web/core.mjs';
 const origin = 'https://kovoi-cloud.github.io';
 const env = {ALLOWED_ORIGIN:origin, ACCESS_TOKEN:'personal-code-for-testing', AI:{run:async()=>{throw Error('must not call')}}};
+test('browser transport keeps the Window receiver for configuration, recognition and translation', async t => {
+  const paths = [];
+  t.mock.method(globalThis, 'fetch', async function(url, options) {
+    if (this !== globalThis) throw new TypeError('Can only call Window.fetch on instances of Window');
+    paths.push(new URL(url).pathname);
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers.Authorization, `Bearer ${env.ACCESS_TOKEN}`);
+    const result = url.endsWith('/check') ? {ready:true} : url.endsWith('/transcribe') ? {original:'你好，good morning'} : {zh:'你好，早上好',en:'Hello, good morning'};
+    return Response.json(result);
+  });
+  const cloud = new CloudInference({url:'https://gateway.example', accessCode:env.ACCESS_TOKEN});
+  assert.equal((await cloud.check()).ready, true);
+  assert.equal((await cloud.transcribe(new Blob(['test']), 'mixed')).original, '你好，good morning');
+  assert.equal((await cloud.translate('你好，good morning')).en, 'Hello, good morning');
+  assert.deepEqual(paths, ['/check', '/transcribe', '/translate']);
+});
 function request(path, body='{}', extra={}) {
   return new Request(`https://gateway.example/${path}`, {method:'POST',headers:{Origin:origin, Authorization:`Bearer ${env.ACCESS_TOKEN}`, ...extra},body});
 }

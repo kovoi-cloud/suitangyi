@@ -6,7 +6,7 @@ import {CloudInference} from './cloud-client.mjs';
 import {prepareSpeech} from './audio-preprocess.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v9-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v10-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
@@ -398,7 +398,7 @@ $('cloud-check').onclick = async () => {
     const client = cloudClient(); await client.check();
     localStorage.setItem('lecture-cloud-url', client.url);
     $('cloud-status').textContent = '网关配置可访问，地址已保存。尚未验证 Cloudflare Workers AI 账号权限、免费额度或真实识别，请先短录测试。';
-  } catch (e) { $('cloud-status').textContent = '配置检查未通过'; fail(e); }
+  } catch (e) { $('cloud-status').textContent = `配置检查未通过：${e.message || String(e)}`; fail(e); }
   finally { modelBusy = false; controls(); }
 };
 $('prepare').onclick = prepare; $('benchmark').onclick = benchmark;

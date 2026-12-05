@@ -5,7 +5,8 @@ export function gatewayURL(value) {
   return url.href.replace(/\/$/, '');
 }
 export class CloudInference {
-  constructor({url, accessCode, fetchImpl = globalThis.fetch}) {
+  // Safari requires the native Window.fetch receiver even when stored on a client.
+  constructor({url, accessCode, fetchImpl = globalThis.fetch.bind(globalThis)}) {
     this.url = gatewayURL(url); this.accessCode = accessCode; this.fetch = fetchImpl;
     if (!accessCode || accessCode.length < 16) throw new Error('请输入至少 16 位的个人服务访问口令');
   }
