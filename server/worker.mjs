@@ -21,7 +21,7 @@ export async function handleRequest(request, env) {
   const headers = {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'Vary':'Origin'};
   const reply = (status, data) => new Response(JSON.stringify(data), {status, headers});
   if (request.method === 'GET' && new URL(request.url).pathname === '/') return reply(200, {
-    service:'随堂译联网服务', version:'0.7', provider:'Cloudflare Workers AI',
+    service:'耳朵开挂联网服务', version:'0.7', provider:'Cloudflare Workers AI',
     aiBinding:typeof env.AI?.run === 'function', accessCodeConfigured:typeof env.ACCESS_TOKEN === 'string' && env.ACCESS_TOKEN.length >= 16,
     note:'此页面不调用模型、不消耗 AI 额度。请在 Worker 设置添加 AI 绑定与个人访问口令。'});
   if (origin !== (env.ALLOWED_ORIGIN || ALLOWED_ORIGIN)) return reply(403, {error:'网页来源未获允许'});

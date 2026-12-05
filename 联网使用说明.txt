@@ -1,10 +1,10 @@
-随堂译 0.7 — Cloudflare 免费方案（无需 Groq）
+耳朵开挂 0.7 — Cloudflare 免费方案（无需 Groq）
 
 状态：代码、静态包与模拟接口测试已完成。个人 Cloudflare Worker 尚未部署，AI 模型权限、真实识别、手机速度与长课堂尚未实测。
 
 你已经登录 Cloudflare，接下来在网页操作即可，无需 Mac、域名或外部 AI API 密钥。
 1. 在 Cloudflare 控制台点击 Create app（创建应用），进入 Worker 创建流程。如果有选项，选 Start with Hello World / Hello World 示例。不要选择上传静态网站。
-2. 名称可填 suitangyi-personal-api，创建并部署免费 Worker；若出现订阅或付费页面先停止，不升级套餐。
+2. 名称可填 earboost-api，创建并部署免费 Worker；若出现订阅或付费页面先停止，不升级套餐。
 3. 打开 Worker 的 Edit code（编辑代码）。用本工程 server/worker.mjs 的完整内容替换示例代码，点击 Deploy。也可用同目录的 Cloudflare部署代码.js（内容相同）。
 4. 在 Worker 的 Bindings（绑定）中选择 Add binding → Workers AI，变量名填 AI，保存并部署。不是 API Token，也不需要绑定 Groq。
 5. 在 Worker 的 Settings → Variables and Secrets 添加一个 Secret：名称 ACCESS_TOKEN，值为自己随机设置的至少 16 位个人服务访问口令（建议 32 位）。保存部署并自己保管，不发给聊天、不放截图或 GitHub。

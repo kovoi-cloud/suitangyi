@@ -3,7 +3,7 @@ from pathlib import Path
 from zipfile import ZipFile,ZIP_DEFLATED
 root=Path(__file__).resolve().parents[1]
 dest=root/'releases';dest.mkdir(exist_ok=True)
-archive=dest/'随堂译-静态发布包.zip'
+archive=dest/'耳朵开挂-静态发布包.zip'
 with ZipFile(archive,'w',compression=ZIP_DEFLATED,compresslevel=6) as z:
     for path in sorted((root/'web').rglob('*')):
         # CI prepares the optional site mirror separately; keep the source zip small.
