@@ -6,7 +6,7 @@ import {CloudInference} from './cloud-client.mjs';
 import {prepareSpeech} from './audio-preprocess.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v10-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v11-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
@@ -251,13 +251,18 @@ async function processQueue() {
               combined.set(tail); combined.set(samples, tail.length); samples = combined;
             }
             const prepared = prepareSpeech(samples);
+            const asrBegin = performance.now();
             const data = prepared.peak === 0 ? {original:''} : await client.transcribe(new Blob([wavHeader(samples.length), pcm16(prepared.samples)], {type:'audio/wav'}), current.language);
+            chunk.timings.cloudAsr = {roundTripMs:performance.now()-asrBegin, modelMs:data.timing?.modelMs};
             chunk.original = trimOverlap(prev?.original || '', data.original); chunk.status = 'transcribed';
             await db.saveChunk(chunk); await render();
           }
           if (chunk.original && (!chunk.zh || !chunk.en)) {
             $('inference-state').textContent = '原文已保存，正在生成完整中文与英文译文…';
-            Object.assign(chunk, await client.translate(chunk.original));
+            const translationBegin = performance.now();
+            const translated = await client.translate(chunk.original);
+            chunk.zh = translated.zh; chunk.en = translated.en;
+            chunk.timings.cloudTranslation = {roundTripMs:performance.now()-translationBegin, modelMs:translated.timing?.modelMs};
             await db.saveChunk(chunk); await render();
           }
           chunk.status = 'done'; chunk.error = null; chunk.processingSeconds = (performance.now() - begin) / 1000;
@@ -337,6 +342,12 @@ async function render() {
     const article = document.createElement('article'); article.className = 'segment';
     const status = {pending:'等待识别',transcribed:'原文已保存，等待翻译',failed:'处理失败 · 可以重试',done:'已完成'}[c.status];
     article.append(textElement('div', `${clock(c.start)} – ${clock(c.start + c.duration)} · ${status}`, 'segment-top'));
+    if (c.timings && current.engine === 'cloud') {
+      const seconds = t => Number.isFinite(t?.roundTripMs) ? (t.roundTripMs/1000).toFixed(1) : '—';
+      const asr = c.timings.cloudAsr, translation = c.timings.cloudTranslation;
+      if (asr || translation) article.append(textElement('p', `识别 ${seconds(asr)} 秒 · 双语翻译 ${seconds(translation)} 秒（含上传与网络等待）`, 'muted'));
+      if (Number.isFinite(translation?.modelMs)) article.append(textElement('p', `其中云端翻译用时 ${(translation.modelMs/1000).toFixed(1)} 秒`, 'muted'));
+    }
     if (c.timings && current.engine !== 'cloud') {
       const seconds = t => t ? ((t.loadMs + t.inferenceMs) / 1000).toFixed(1) : '—';
       article.append(textElement('p', `识别 ${seconds(c.timings.asr)} 秒 · 中文 ${seconds(c.timings.zh)} 秒 · 英文 ${seconds(c.timings.en)} 秒（含首次载入）`, 'muted'));
@@ -395,9 +406,11 @@ for (const id of ['cloud-url','cloud-code','cloud-consent']) $(id).addEventListe
 $('cloud-check').onclick = async () => {
   clearError(); modelBusy = true; controls();
   try {
-    const client = cloudClient(); await client.check();
+    const client = cloudClient(); const configuration = await client.check();
     localStorage.setItem('lecture-cloud-url', client.url);
-    $('cloud-status').textContent = '网关配置可访问，地址已保存。尚未验证 Cloudflare Workers AI 账号权限、免费额度或真实识别，请先短录测试。';
+    $('cloud-status').textContent = configuration.directTranslation === true
+      ? '服务已连接，提速版后台已启用。请先短录测试；每段会显示识别和翻译各自用时。'
+      : '服务已连接，但后台仍是旧版。请更新 Cloudflare 部署代码以启用翻译提速，再短录测试。';
   } catch (e) { $('cloud-status').textContent = `配置检查未通过：${e.message || String(e)}`; fail(e); }
   finally { modelBusy = false; controls(); }
 };

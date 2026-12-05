@@ -1,4 +1,4 @@
-const VERSION = 'lecture-v10';
+const VERSION = 'lecture-v11';
 const SHELL = `${VERSION}-shell`;
 const MODELS = 'lecture-v1-models'; // Keep already downloaded, pinned model files during app updates.
 const FILES = ['./', './index.html', './app.mjs', './core.mjs', './db.mjs', './style.css', './downloads.mjs', './cloud-client.mjs', './audio-preprocess.mjs',
@@ -10,7 +10,7 @@ self.addEventListener('install', event => {
     await cache.addAll(FILES);
     // Preserve completed runtime downloads when upgrading; model cache stays v1.
     const manifest = await (await cache.match(new URL('./runtime.json', self.location.href).href)).json();
-    const oldShells = (await caches.keys()).filter(name => /^lecture-v[1-9]-shell$/.test(name));
+    const oldShells = (await caches.keys()).filter(name => /^lecture-v(?:[1-9]|10)-shell$/.test(name));
     for (const entry of manifest.files) {
       const url = new URL(entry.path, self.location.href).href;
       if (await cache.match(url)) continue;

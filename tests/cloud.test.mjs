@@ -52,6 +52,9 @@ test('cloud client and gateway preserve mixed original speech and both complete 
     }
     assert.equal(model,'@cf/qwen/qwen3.8-27b');
     const payload=input;
+    assert.equal(payload.chat_template_kwargs.enable_thinking,false);
+    assert.equal('reasoning_effort' in payload,false);
+    assert.equal(payload.max_completion_tokens,2048); // Keep room for both complete translations.
     assert.equal(payload.messages[1].content,'你好，good morning，nice to meet you。');
     return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({zh:'你好，早上好，很高兴认识你。',en:'Hello, good morning, nice to meet you.'})}}]};
   };
@@ -64,6 +67,7 @@ test('cloud client and gateway preserve mixed original speech and both complete 
   assert.match(original.original,/good morning/);
   const translated=await cloud.translate(original.original);
   assert.match(translated.zh,/很高兴认识你/); assert.match(translated.en,/nice to meet you/); assert.equal(calls,2);
+  assert.ok(original.timing.modelMs >= 0); assert.ok(translated.timing.modelMs >= 0);
 });
 test('quota exhaustion returns a recoverable error and makes no automatic retries',async()=>{
   let calls=0;
@@ -94,7 +98,8 @@ test('public deployment status discloses configuration flags but never calls a m
   let calls=0;
   const r=await worker.fetch(new Request('https://gateway.example/'),{...env, AI:{run:async()=>{calls++;}}});
   const data=await r.json();
-  assert.equal(r.status,200); assert.equal(data.version,'0.7'); assert.equal(data.aiBinding,true);
+  assert.equal(r.status,200); assert.equal(data.version,'0.7.4'); assert.equal(data.aiBinding,true);
+  assert.equal(data.translationMode,'direct');
   assert.equal(data.accessCodeConfigured,true); assert.ok(!JSON.stringify(data).includes(env.ACCESS_TOKEN)); assert.equal(calls,0);
 });
 test('missing AI binding fails closed rather than falling back to another paid provider',async()=>{
