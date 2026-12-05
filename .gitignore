@@ -8,3 +8,7 @@ node_modules/
 /web/vendor/ort-wasm-simd-threaded.jsep.mjs
 /web/vendor/ort-wasm-simd-threaded.jsep.wasm
 /web/models/
+.env
+.env.*
+.dev.vars
+.wrangler/

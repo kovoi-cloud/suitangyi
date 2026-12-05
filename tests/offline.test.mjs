@@ -43,7 +43,7 @@ test('upgrading preserves previously downloaded runtime files and the model cach
   const runtime=JSON.parse(await fs.readFile(new URL('../web/runtime.json',import.meta.url)));
   const old=new Map();
   for(const file of runtime.files) old.set(new URL(file.path,'https://example.com/translator/').href,new Response('existing-runtime',{headers:{'X-Offline-Size':String(file.size)}}));
-  sw.maps.set('lecture-v2-shell',old);
+  sw.maps.set('lecture-v5-shell',old);
   const models=new Map([['https://example.com/translator/models/example',new Response('already-downloaded')]]);
   sw.maps.set('lecture-v1-models',models);
   await sw.install();
@@ -57,7 +57,7 @@ test('cached models and pages work offline under a subdirectory deployment', asy
   sw.maps.get('lecture-v1-models').set('https://example.com/translator/models/check',new Response('local-model'));
   assert.equal(await (await sw.request('models/check')).text(),'local-model');
   await sw.request('missing');
-  sw.maps.get('lecture-v5-shell').set('https://example.com/translator/index.html',new Response('local-shell'));
+  sw.maps.get('lecture-v6-shell').set('https://example.com/translator/index.html',new Response('local-shell'));
   assert.equal(await (await sw.request('page',{mode:'navigate'})).text(),'local-shell');
   assert.equal(sw.calls(),1); // the unrelated explicit asset request above
 });

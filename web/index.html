@@ -4,15 +4,28 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#102a43"><meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="description" content="在设备上保存课堂录音，离线识别和翻译中英夹杂的讲话。">
-  <title>随堂译 · 离线课堂笔记</title>
+  <meta name="description" content="保存课堂录音，选择联网或离线识别与翻译中英夹杂的讲话。">
+  <title>随堂译 · 课堂录音与翻译</title>
   <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-180.png"><link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <main>
-  <header><div class="brand"><span class="brand-icon" aria-hidden="true">译</span><div><h1>随堂译</h1><p>把中英课堂，留成自己的笔记。</p></div></div><span class="badge">免费 · 离线网页</span></header>
-  <section class="intro"><span class="eyebrow">OFFLINE LECTURE NOTES</span><h2>专心听课。<br>原声与译文，一起留下。</h2><p>持续录音 · 中英混合识别 · 中英文双译文</p></section>
+  <header><div class="brand"><span class="brand-icon" aria-hidden="true">译</span><div><h1>随堂译</h1><p>把中英课堂，留成自己的笔记。</p></div></div><span class="badge">联网 / 离线</span></header>
+  <section class="intro"><span class="eyebrow">LECTURE NOTES</span><h2>专心听课。<br>原声与译文，一起留下。</h2><p>持续录音 · 中英混合识别 · 中英文双译文</p></section>
+  <section class="card" id="cloud-panel">
+    <div class="section-heading"><h2>选择翻译方式</h2><span>录音保存在本机</span></div>
+    <label for="engine">识别与翻译</label><select id="engine"><option value="offline">离线 · 使用已下载模型</option><option value="cloud">联网 · 使用个人云服务</option></select>
+    <div id="cloud-settings" hidden>
+      <p>联网模式无需下载模型，约每 10 秒上传已保存的录音片段，返回中英混合原文、完整中文和完整英文。需要保持前台和稳定网络。</p>
+      <label for="cloud-url">个人联网服务地址</label><input id="cloud-url" type="url" inputmode="url" placeholder="https://你的服务.workers.dev" autocomplete="off">
+      <label for="cloud-code">个人服务访问口令</label><input id="cloud-code" type="password" minlength="16" autocomplete="off" placeholder="配置服务时设置的口令，不是 API 密钥">
+      <p class="muted">口令仅在本次页面内存中使用，重开后重新填写。Groq API 密钥保存在你的服务器中。</p>
+      <label class="consent"><input id="cloud-consent" type="checkbox"> 同意将待处理的录音与原文发送到个人联网服务及 Groq 处理</label>
+      <button id="cloud-check" class="secondary">检查服务配置</button><p id="cloud-status" role="status">尚未连接。请先使用 Groq 免费计划，不升级付费。</p>
+      <p class="muted">免费计划有请求、音频和文字额度限制；达到限制会暂停处理，原声保留，不自动切换其他服务。账号是否收费由 Groq 计划决定，本网页不能限制已升级账号的账单。</p>
+    </div>
+  </section>
   <section class="card" id="setup-panel">
     <div class="section-heading"><h2>准备离线使用</h2><span id="setup-state">首次需要 Wi-Fi</span></div>
     <p>先下载语音和中英翻译模型。完成后可以开启飞行模式使用。下载前请确认连接了 Wi-Fi；网页无法替你限制手机的蜂窝网络。</p>
@@ -28,15 +41,15 @@
     <div class="section-heading"><h2>课堂录音</h2><span id="record-state">尚未开始</span></div>
     <label for="title">课堂名称</label><input id="title" placeholder="例如：周四 · Robotics" maxlength="100">
     <label for="mode">处理方式</label><select id="mode"><option value="live">边录音边识别、翻译</option><option value="after">先录音，停止后再识别、翻译</option></select>
-    <label for="speech-language">识别语言</label><select id="speech-language"><option value="mixed">中英混合 · 按停顿分段，较慢</option><option value="mixed-fast">中英混合 · 整段识别，较快</option><option value="en">英语 · 用于整段英语</option><option value="zh">中文 · 用于整段中文</option></select>
+    <div id="offline-options"><label for="speech-language">识别语言</label><select id="speech-language"><option value="mixed">中英混合 · 按停顿分段，较慢</option><option value="mixed-fast">中英混合 · 整段识别，较快</option><option value="en">英语 · 用于整段英语</option><option value="zh">中文 · 用于整段中文</option></select>
     <label for="execution">运行方式</label><select id="execution"><option value="warm">流畅 · 连续录音时复用模型</option><option value="compact">省内存 · 每阶段重新载入，较慢</option></select>
-    <p class="muted">混合讲话可按停顿分段，让每个短句分别判断中英文；这种方式更慢，可能积压。整段英语请选“英语”。流畅模式占用更多运行内存，若页面自行退出，请改用省内存模式。</p>
+    <p class="muted">混合讲话可按停顿分段，让每个短句分别判断中英文；这种方式更慢，可能积压。整段英语请选“英语”。流畅模式占用更多运行内存，若页面自行退出，请改用省内存模式。</p></div>
     <div class="recorder"><span class="record-light" id="record-light"></span><span class="timer" id="timer">00:00:00</span><meter id="level" min="0" max="1" value="0" aria-label="麦克风音量"></meter></div>
     <div class="actions"><button id="start" disabled>开始录音与翻译</button><button id="stop" class="danger" disabled>停止并保存</button></div>
     <p class="muted">约每 10 秒处理一段；译文会有延迟。原始录音先存到本机，再排队识别。请保持前台和屏幕亮起；切换应用将停止并保存。</p>
     <p id="queue-state" role="status">等待离线资源就绪</p>
     <p id="speed-state" class="muted">原声每约 10 秒自动保存；停止时保存末尾片段。</p>
-    <p id="inference-state" class="muted" role="status">首次载入模型后，流畅模式会在连续录音期间保留模型。</p>
+    <p id="inference-state" class="muted" role="status">离线模式复用本机模型；联网模式在云端识别与翻译。</p>
   </section>
   <div id="error" class="error" role="alert" hidden></div>
   <section class="card notes">
@@ -46,8 +59,8 @@
     <p id="session-info" class="muted"></p>
     <p id="playback-note" class="muted" hidden></p><audio id="playback-audio" controls hidden></audio>
     <div class="tabs" role="tablist" aria-label="文字显示语言"><button role="tab" aria-selected="true" data-view="all">对照</button><button role="tab" aria-selected="false" data-view="original">原文</button><button role="tab" aria-selected="false" data-view="zh">中文</button><button role="tab" aria-selected="false" data-view="en">English</button></div>
-    <div id="transcript" aria-live="polite"><div class="empty"><span aria-hidden="true">◉</span><h3>每一段课堂，都有迹可循</h3><p>准备好资源后开始录音，原文和译文会逐段出现在这里。</p></div></div>
+    <div id="transcript" aria-live="polite"><div class="empty"><span aria-hidden="true">◉</span><h3>每一段课堂，都有迹可循</h3><p>选择翻译方式后开始录音，原文和译文会逐段出现在这里。</p></div></div>
   </section>
-  <footer>随堂译 0.5 · 无账号 · 无 API 密钥 · 录音和译文不上传<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
+  <footer>随堂译 0.6 · 离线模式本机处理 · 联网模式上传待处理录音与文字<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
 </main><script type="module" src="./app.mjs"></script>
 </body></html>

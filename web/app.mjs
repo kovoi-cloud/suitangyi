@@ -1,10 +1,12 @@
 import * as db from './db.mjs';
-import {SAMPLE_RATE, CHUNK_SECONDS, Downsampler, pcm16, floats, wavHeader, clock} from './core.mjs';
+import {SAMPLE_RATE, CHUNK_SECONDS, Downsampler, pcm16, floats, wavHeader, clock, trimOverlap} from './core.mjs';
 import {LocalInference} from './inference-client.mjs';
 import {downloadResources} from './downloads.mjs';
+import {CloudInference} from './cloud-client.mjs';
+import {prepareSpeech} from './audio-preprocess.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v5-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v6-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
@@ -17,8 +19,27 @@ const localInference = new LocalInference({onProgress: state => { $('inference-s
 function error(message) { $('error').hidden = false; $('error').textContent = message; }
 function clearError() { $('error').hidden = true; }
 function fail(e) { error(e.message || String(e)); }
+function cloudSelected() { return $('engine').value === 'cloud'; }
+function cloudClient() {
+  if (!$('cloud-consent').checked) throw new Error('联网处理前请勾选录音与文字上传说明');
+  if (!navigator.onLine) throw new Error('当前没有网络，原声保留，请联网后重试');
+  return new CloudInference({url:$('cloud-url').value, accessCode:$('cloud-code').value});
+}
+function cloudConfigured() {
+  if (!$('cloud-consent').checked) return false;
+  try { new CloudInference({url:$('cloud-url').value, accessCode:$('cloud-code').value}); return true; } catch { return false; }
+}
+function selectedReady() { return cloudSelected() ? cloudConfigured() : offlineReady; }
+function sessionReady() { return current?.engine === 'cloud' ? cloudConfigured() : offlineReady; }
+function engineDisplay() {
+  $('cloud-settings').hidden = !cloudSelected();
+  $('setup-panel').hidden = cloudSelected();
+  $('offline-options').hidden = cloudSelected();
+  $('queue-state').textContent = cloudSelected() ? '联网模式：配置服务后可录音，无需下载模型' : (offlineReady ? '离线资源已就绪' : '等待离线资源就绪');
+  controls();
+}
 function controls() {
-  $('start').disabled = !offlineReady || starting || recording || stopping || processing || modelBusy || unsaved.length > 0;
+  $('start').disabled = !selectedReady() || starting || recording || stopping || processing || modelBusy || unsaved.length > 0;
   $('stop').disabled = !recording || stopping;
   $('prepare').disabled = !resources || starting || recording || stopping || processing || modelBusy;
   $('benchmark').disabled = !offlineReady || starting || recording || stopping || processing || modelBusy;
@@ -30,7 +51,9 @@ function controls() {
   for (const id of ['speech-language', 'execution']) $(id).disabled = starting || recording || stopping || processing || modelBusy;
   for (const id of ['export-text', 'export-audio']) $(id).disabled = !current || recording || stopping;
   for (const id of ['delete', 'retry', 'retranscribe']) $(id).disabled = !current || starting || recording || stopping || processing || modelBusy || unsaved.length > 0;
-  $('retranscribe').disabled ||= !offlineReady;
+  $('retry').disabled ||= !sessionReady();
+  $('retranscribe').disabled ||= !selectedReady();
+  for (const id of ['engine', 'cloud-url', 'cloud-code', 'cloud-consent', 'cloud-check']) $(id).disabled = starting || recording || stopping || processing || modelBusy;
 }
 
 async function startServiceWorker() {
@@ -143,11 +166,12 @@ function enqueue() {
   });
 }
 async function startRecording() {
-  if (starting || recording || stopping || processing || !offlineReady) return;
+  if (starting || recording || stopping || processing || !selectedReady()) return;
   starting = true; controls(); clearError();
   try {
-    if (!await checkResources()) { offlineReady = false; throw new Error('离线资源缺失。请连接 Wi-Fi 重新下载。'); }
-    // Call getUserMedia from a user gesture; do not use the browser's cloud speech service.
+    if (cloudSelected()) { cloudClient(); }
+    else if (!await checkResources()) { offlineReady = false; throw new Error('离线资源缺失。请连接 Wi-Fi 重新下载。'); }
+    // Capture from a user gesture; processing only uses the explicitly selected engine.
     stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true}, video: false});
     if (document.hidden) throw new Error('请回到应用前台再开始录音。');
     context = new AudioContext(); await context.resume();
@@ -155,7 +179,7 @@ async function startRecording() {
     resampler = new Downsampler(context.sampleRate);
     activeAudio?.pause();
     current = {id: crypto.randomUUID(), title: $('title').value.trim() || new Date().toLocaleString('zh-CN'), created: Date.now(), duration: 0, mode: $('mode').value,
-      language: $('speech-language').value, execution: $('execution').value};
+      language: cloudSelected() ? 'mixed' : $('speech-language').value, execution: $('execution').value, engine: $('engine').value};
     localInference.setMode(current.execution);
     await db.saveSession(current);
     sequence = 0; writtenSamples = 0; offset = 0; unsaved = []; writes = Promise.resolve();
@@ -195,7 +219,7 @@ async function stopRecording() {
 }
 async function processQueue() {
   if (processing) { queueRequested = true; return; }
-  if (modelBusy || !current || !offlineReady || document.hidden || (recording && current.mode === 'after')) return;
+  if (modelBusy || !current || !sessionReady() || document.hidden || (recording && current.mode === 'after')) return;
   queueRequested = false;
   processing = true; controls();
   const sessionId = current.id;
@@ -211,10 +235,37 @@ async function processQueue() {
         $('queue-state').textContent = '有失败片段。录音已保留，点击“继续处理 / 重试”后按顺序处理。'; break;
       }
       const remaining = list.filter(c => c.status !== 'done').reduce((s,c) => s + c.duration, 0);
-      $('queue-state').textContent = `本机处理中 · 待处理录音 ${clock(remaining)} · 当前 ${clock(chunk.start)}，原声已保存`;
+      $('queue-state').textContent = `${current.engine === 'cloud' ? '联网处理中' : '本机处理中'} · 待处理录音 ${clock(remaining)} · 当前 ${clock(chunk.start)}，原声已保存`;
       const begin = performance.now();
       chunk.timings ||= {};
       try {
+        if (current.engine === 'cloud') {
+          const client = cloudClient();
+          if (chunk.original === null) {
+            $('inference-state').textContent = '正在上传已保存的片段并识别中英混合原文…';
+            const prev = list.find(c => c.sequence === chunk.sequence - 1);
+            let samples = floats(chunk.audio);
+            if (prev) {
+              const tail = floats((await db.getChunk(prev.id)).audio.slice(-SAMPLE_RATE));
+              const combined = new Float32Array(tail.length + samples.length);
+              combined.set(tail); combined.set(samples, tail.length); samples = combined;
+            }
+            const prepared = prepareSpeech(samples);
+            const data = prepared.peak === 0 ? {original:''} : await client.transcribe(new Blob([wavHeader(samples.length), pcm16(prepared.samples)], {type:'audio/wav'}), current.language);
+            chunk.original = trimOverlap(prev?.original || '', data.original); chunk.status = 'transcribed';
+            await db.saveChunk(chunk); await render();
+          }
+          if (chunk.original && (!chunk.zh || !chunk.en)) {
+            $('inference-state').textContent = '原文已保存，正在生成完整中文与英文译文…';
+            Object.assign(chunk, await client.translate(chunk.original));
+            await db.saveChunk(chunk); await render();
+          }
+          chunk.status = 'done'; chunk.error = null; chunk.processingSeconds = (performance.now() - begin) / 1000;
+          totalProcessingSeconds += chunk.processingSeconds; totalProcessedAudio += chunk.duration;
+          $('speed-state').textContent = `联网最近处理 ${clock(totalProcessedAudio)} 录音，用时 ${clock(totalProcessingSeconds)}；录音已先保存到本机。`;
+          await db.saveChunk(chunk); await render();
+          continue;
+        }
         if (chunk.original === null) {
           const prev = list.find(c => c.sequence === chunk.sequence - 1);
           let samples = floats(chunk.audio);
@@ -278,7 +329,7 @@ async function render() {
   if (!current) return;
   const list = (await db.chunks(current.id)).sort((a,b) => a.sequence - b.sequence);
   const completed = list.filter(c => c.status === 'done').length;
-  $('session-info').textContent = `${current.title} · ${clock(current.duration)} · ${completed}/${list.length} 段处理完成。文字时间为片段时间，非逐字字幕时间。`;
+  $('session-info').textContent = `${current.title} · ${clock(current.duration)} · ${completed}/${list.length} 段处理完成。文字时间为片段时间，非逐字字幕时间。${current.engine === 'cloud' ? ' 联网处理 · Groq' : ' 本机处理'}`;
   $('transcript').replaceChildren();
   if (!list.length) {$('transcript').append(textElement('p', '正在等待第一个录音片段，约 10 秒后保存。', 'muted')); return;}
   const labels = {original:'中英混合原文', zh:'完整中文', en:'Full English'};
@@ -286,7 +337,7 @@ async function render() {
     const article = document.createElement('article'); article.className = 'segment';
     const status = {pending:'等待识别',transcribed:'原文已保存，等待翻译',failed:'处理失败 · 可以重试',done:'已完成'}[c.status];
     article.append(textElement('div', `${clock(c.start)} – ${clock(c.start + c.duration)} · ${status}`, 'segment-top'));
-    if (c.timings) {
+    if (c.timings && current.engine !== 'cloud') {
       const seconds = t => t ? ((t.loadMs + t.inferenceMs) / 1000).toFixed(1) : '—';
       article.append(textElement('p', `识别 ${seconds(c.timings.asr)} 秒 · 中文 ${seconds(c.timings.zh)} 秒 · 英文 ${seconds(c.timings.en)} 秒（含首次载入）`, 'muted'));
       if (c.timings.asr?.segments > 1) article.append(textElement('p', `按停顿分为 ${c.timings.asr.segments} 段识别`, 'muted'));
@@ -339,6 +390,17 @@ async function exportFile(type) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
 
+$('engine').onchange = engineDisplay;
+for (const id of ['cloud-url','cloud-code','cloud-consent']) $(id).addEventListener('input', controls);
+$('cloud-check').onclick = async () => {
+  clearError(); modelBusy = true; controls();
+  try {
+    const client = cloudClient(); await client.check();
+    localStorage.setItem('lecture-cloud-url', client.url);
+    $('cloud-status').textContent = '网关配置可访问，地址已保存。尚未验证 Groq 账号权限、免费额度或真实识别，请先短录测试。';
+  } catch (e) { $('cloud-status').textContent = '配置检查未通过'; fail(e); }
+  finally { modelBusy = false; controls(); }
+};
 $('prepare').onclick = prepare; $('benchmark').onclick = benchmark;
 $('cancel-download').onclick = () => downloadController?.abort();
 $('start').onclick = startRecording; $('stop').onclick = () => stopRecording().catch(fail);
@@ -356,11 +418,12 @@ $('retry').onclick = async () => {
   void processQueue();
 };
 $('retranscribe').onclick = async () => {
-  if (!offlineReady || !await checkResources()) { fail(new Error('离线资源未就绪，请先检查或补充下载。现有文字未修改。')); return; }
-  if (!confirm('按当前识别语言重新处理这堂课？现有文字将被替换，原始录音保留。建议先导出当前文字。')) return;
+  if (cloudSelected()) { try { cloudClient(); } catch(e) { fail(e); return; } }
+  else if (!offlineReady || !await checkResources()) { fail(new Error('离线资源未就绪，请先检查或补充下载。现有文字未修改。')); return; }
+  if (!confirm(`${cloudSelected() ? '将这堂课的录音和原文发送到个人联网服务与 Groq，重新识别翻译。' : '使用本机模型重新识别翻译。'}现有文字将被替换，原始录音保留。建议先导出当前文字。`)) return;
   modelBusy = true; controls(); clearError();
   try {
-    current.language = $('speech-language').value; current.execution = $('execution').value;
+    current.engine = $('engine').value; current.language = cloudSelected() ? 'mixed' : $('speech-language').value; current.execution = $('execution').value;
     await db.saveSession(current);
     for (const meta of await db.chunks(current.id)) {
       const chunk = await db.getChunk(meta.id);
@@ -388,6 +451,8 @@ window.addEventListener('pagehide', () => {if (recording) {enqueue(); stream?.ge
 window.addEventListener('unhandledrejection', e => fail(e.reason));
 
 async function init() {
+  try { $('cloud-url').value = localStorage.getItem('lecture-cloud-url') || ''; } catch {}
+  engineDisplay();
   await refreshHistory();
   await startServiceWorker();
   [resources, runtime] = await Promise.all(['./models.json','./runtime.json'].map(path => fetch(path).then(r => {if (!r.ok) throw new Error('应用文件不完整'); return r.json();})));
@@ -396,7 +461,7 @@ async function init() {
   $('setup-state').textContent = offlineReady ? '离线资源已就绪' : `首次下载约 ${Math.ceil(mb)} MB`;
   $('download-status').textContent = offlineReady ? '本机缓存已通过检查。可开启飞行模式试用；已有课堂可点击继续处理。' : `需要约 ${Math.ceil(mb)} MB 下载，另外留出录音和运行空间。资源就绪前不会开始录音。`;
   $('queue-state').textContent = offlineReady ? '可以开始新录音，或继续处理已保存课堂' : '等待离线资源就绪';
-  controls();
+  engineDisplay();
   const estimate = await navigator.storage?.estimate?.();
   const available = estimate?.quota ? Math.max(0, estimate.quota - estimate.usage) / 1073741824 : null;
   $('storage-state').textContent = `${window.matchMedia('(display-mode: standalone)').matches ? '已从主屏幕打开' : 'Safari 网页模式'} · ${navigator.onLine ? '当前在线，准备后可断网' : '当前离线'}${available === null ? '' : ` · 浏览器可用配额约 ${available.toFixed(1)} GB（不是手机实际剩余容量）`}。录音约占 115 MB / 小时。`;
