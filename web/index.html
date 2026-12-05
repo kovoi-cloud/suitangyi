@@ -3,17 +3,47 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="apple-mobile-web-app-title" content="半拍">
-  <meta name="theme-color" content="#102a43"><meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#ffffff"><meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="保存课堂录音，选择联网或离线识别与翻译中英夹杂的讲话。">
   <title>半拍 · 课堂录音与翻译</title>
   <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-180.png"><link rel="stylesheet" href="./style.css">
 </head>
-<body>
-<main>
-  <header><div class="brand"><span class="brand-icon" aria-hidden="true">半</span><div><h1>半拍</h1><p>把中英课堂，留成自己的笔记。</p></div></div><span class="badge">联网 / 离线</span></header>
-  <section class="intro"><span class="eyebrow">LECTURE NOTES</span><h2>专心听课。<br>原声与译文，一起留下。</h2><p>持续录音 · 中英混合识别 · 中英文双译文</p></section>
+<body class="workspace-body">
+<svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true"><defs><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7h7l2-3h8v16H3z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 8v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l5-1L21 7l-6-6L3 13z"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></symbol><symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 9v6M8 5v14M12 2v20M16 5v14M20 9v6"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol><symbol id="i-document" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H5V2zM14 2v6h5M8 12h8M8 16h6"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol></defs></svg>
+<a class="skip-link" href="#transcript">跳到课堂内容</a>
+<button id="sidebar-backdrop" class="sidebar-backdrop" aria-label="关闭侧边栏" hidden></button>
+<aside class="sidebar" id="sidebar" aria-label="课堂与项目">
+  <div class="sidebar-brand"><a href="./" aria-label="半拍首页"><span class="brand-mark">半</span><span>半拍<span class="brand-caption">BANPAI</span></span></a><button id="sidebar-close" class="icon-button mobile-only" aria-label="关闭侧边栏"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <button id="new-session" class="new-session"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>新建课堂</span></button>
+  <label class="library-search" for="library-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="library-search" type="search" placeholder="搜索课堂与文字" autocomplete="off" maxlength="200"></label>
+  <nav class="library-scroll" aria-label="记录导航">
+    <button id="all-sessions" class="nav-item active"><svg class="icon" aria-hidden="true"><use href="#i-document"/></svg><span>全部课堂</span><span id="all-count" class="count">0</span></button>
+    <button id="uncategorized" class="nav-item"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>未分类</span><span id="uncategorized-count" class="count">0</span></button>
+    <div class="sidebar-heading"><span>项目</span><button id="new-project" class="icon-button" aria-label="新建项目"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+    <div id="project-list"></div>
+    <div class="sidebar-heading"><span id="history-heading">最近课堂</span><button id="refresh" class="text-button">刷新</button></div>
+    <div id="history-list" role="list" aria-live="polite"></div>
+  </nav>
+  <div class="sidebar-footer"><button id="open-settings" class="nav-item"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>设置与连接</span></button><div class="local-profile"><span class="profile-avatar">半</span><span>我的工作区<small>记录仅保存在这台设备</small></span><span class="version">0.8.0</span></div></div>
+</aside>
+<main class="workspace" id="workspace">
+  <header class="topbar"><div class="topbar-left"><button id="sidebar-toggle" class="icon-button" aria-label="打开侧边栏" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button><span id="workspace-name">全部课堂</span></div><button id="connection-settings" class="connection-pill"><span class="connection-dot"></span><span id="connection-label">设置翻译方式</span></button></header>
+  <div class="workspace-scroll" id="workspace-scroll">
+    <section class="welcome" id="welcome"><div class="welcome-mark"><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg></div><p class="eyebrow">你的课堂，从这里开始</p><h1>专心听，剩下交给半拍。</h1><p>中英夹杂也没关系。留下原声，<br class="mobile-only">把每一句变成看得懂的笔记。</p><div class="welcome-features"><span><svg class="icon" aria-hidden="true"><use href="#i-wave"/></svg>中英混合</span><span><svg class="icon" aria-hidden="true"><use href="#i-document"/></svg>双语对照</span><span><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>按项目整理</span></div><button id="welcome-settings" class="welcome-settings">设置翻译服务 <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button></section>
+    <section class="notes" id="notes-panel" hidden>
+      <div class="note-heading"><div><p class="eyebrow" id="session-date">课堂记录</p><h1 id="session-title">新的课堂</h1></div><button id="rename-session" class="icon-button" aria-label="重命名课堂"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg></button></div>
+      <div class="note-meta"><label class="project-picker" for="session-project"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><select id="session-project" aria-label="课堂所属项目"><option value="">未分类</option></select></label><span id="session-info"></span></div>
+      <div class="note-toolbar"><div class="tabs" role="tablist" aria-label="文字显示语言"><button role="tab" aria-selected="true" data-view="all">双语对照</button><button role="tab" aria-selected="false" data-view="original">原文</button><button role="tab" aria-selected="false" data-view="zh">中文</button><button role="tab" aria-selected="false" data-view="en">English</button></div><details class="record-actions"><summary><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg><span class="sr-only">课堂操作</span></summary><div class="action-menu"><button id="export-text" disabled><svg class="icon" aria-hidden="true"><use href="#i-document"/></svg>导出文字</button><button id="export-audio" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>导出录音 WAV</button><button id="retry" disabled>继续处理 / 重试</button><button id="retranscribe" disabled>按新设置重新识别</button><button id="delete" class="danger-text" disabled>删除课堂</button></div></details></div>
+      <p id="playback-note" class="muted" hidden></p><audio id="playback-audio" controls hidden></audio>
+      <div id="transcript" aria-live="polite" tabindex="-1"></div>
+    </section>
+    <div id="error" class="error" role="alert" hidden></div>
+  </div>
+  <div class="composer-dock"><section class="recording composer" aria-label="录音控制"><div class="composer-title"><label class="sr-only" for="title">新课堂名称</label><input id="title" placeholder="给下一堂课起个名字…" maxlength="100"><button id="composer-settings" class="icon-button" aria-label="录音设置"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div><div class="recorder-row"><div class="recorder"><span class="record-light" id="record-light"></span><span class="timer" id="timer">00:00:00</span><meter id="level" min="0" max="1" value="0" aria-label="麦克风音量"></meter></div><div class="record-buttons"><button id="start" disabled><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg><span>开始录音</span></button><button id="stop" class="danger" disabled hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span>停止并保存</span></button></div></div><div class="record-status"><span id="record-state">准备开始一堂新课</span><span>中英混合 · 本机保存</span></div></section><div class="processing-status"><p id="queue-state" role="status">请选择翻译方式</p><details><summary>处理详情</summary><p id="speed-state">原声约每 10 秒保存，停止时保存末尾。</p><p id="inference-state" role="status">请保持页面在前台，切换应用将停止并保存。</p></details></div><footer>半拍 0.8.0 · 请保持前台与屏幕亮起 · <a href="./privacy.html">数据与使用说明</a></footer></div>
+</main>
+<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-heading"><header class="dialog-header"><div><p class="eyebrow">让半拍准备好</p><h2 id="settings-heading">设置与连接</h2></div><button id="close-settings" class="icon-button" aria-label="关闭设置"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header><div class="dialog-body">
   <section class="card" id="cloud-panel">
     <div class="section-heading"><h2>选择翻译方式</h2><span>录音保存在本机</span></div>
     <label for="engine">识别与翻译</label><select id="engine"><option value="offline">离线 · 使用已下载模型</option><option value="cloud">联网 · 使用个人云服务</option></select>
@@ -27,6 +57,11 @@
       <p class="muted">免费计划有请求、音频和文字额度限制；达到限制会暂停处理，原声保留，不自动切换其他服务。账号是否收费由 Cloudflare 计划决定，本网页不能限制已升级账号的账单。</p>
     </div>
   </section>
+
+<section class="card"><h2>录音偏好</h2><label for="mode">处理方式</label><select id="mode"><option value="live">边录音边识别、翻译</option><option value="after">先录音，停止后再识别、翻译</option></select>    <div id="offline-options"><label for="speech-language">识别语言</label><select id="speech-language"><option value="mixed">中英混合 · 按停顿分段，较慢</option><option value="mixed-fast">中英混合 · 整段识别，较快</option><option value="en">英语 · 用于整段英语</option><option value="zh">中文 · 用于整段中文</option></select>
+    <label for="execution">运行方式</label><select id="execution"><option value="warm">流畅 · 连续录音时复用模型</option><option value="compact">省内存 · 每阶段重新载入，较慢</option></select>
+    <p class="muted">混合讲话可按停顿分段，让每个短句分别判断中英文；这种方式更慢，可能积压。整段英语请选“英语”。流畅模式占用更多运行内存，若页面自行退出，请改用省内存模式。</p></div>
+<p class="muted">约每 10 秒处理一段，译文会有延迟。录音先存本机，再排队处理；请保持页面在前台。</p></section>
   <section class="card" id="setup-panel">
     <div class="section-heading"><h2>准备离线使用</h2><span id="setup-state">首次需要 Wi-Fi</span></div>
     <p>先下载语音和中英翻译模型。完成后可以开启飞行模式使用。下载前请确认连接了 Wi-Fi；网页无法替你限制手机的蜂窝网络。</p>
@@ -38,30 +73,8 @@
     <progress id="download-progress" max="1" value="0" hidden></progress><p id="download-status" role="status"></p>
     <details><summary>如何装到 iPhone / iPad 主屏幕</summary><ol><li>用 Safari 打开此应用的网址。</li><li>点击分享按钮，选择“添加到主屏幕”。</li><li>从主屏幕启动，再下载模型；Safari 和主屏幕应用的存储可能不同。</li><li>等待资源校验通过，开启飞行模式，关闭再重新打开应用，录一段中英混合的话验证。</li></ol><p>使用时保持应用在前台。系统清理网站数据后需要重新下载模型；重要录音请导出到“文件”。</p></details>
   </section>
-  <section class="card recording">
-    <div class="section-heading"><h2>课堂录音</h2><span id="record-state">尚未开始</span></div>
-    <label for="title">课堂名称</label><input id="title" placeholder="例如：周四 · Robotics" maxlength="100">
-    <label for="mode">处理方式</label><select id="mode"><option value="live">边录音边识别、翻译</option><option value="after">先录音，停止后再识别、翻译</option></select>
-    <div id="offline-options"><label for="speech-language">识别语言</label><select id="speech-language"><option value="mixed">中英混合 · 按停顿分段，较慢</option><option value="mixed-fast">中英混合 · 整段识别，较快</option><option value="en">英语 · 用于整段英语</option><option value="zh">中文 · 用于整段中文</option></select>
-    <label for="execution">运行方式</label><select id="execution"><option value="warm">流畅 · 连续录音时复用模型</option><option value="compact">省内存 · 每阶段重新载入，较慢</option></select>
-    <p class="muted">混合讲话可按停顿分段，让每个短句分别判断中英文；这种方式更慢，可能积压。整段英语请选“英语”。流畅模式占用更多运行内存，若页面自行退出，请改用省内存模式。</p></div>
-    <div class="recorder"><span class="record-light" id="record-light"></span><span class="timer" id="timer">00:00:00</span><meter id="level" min="0" max="1" value="0" aria-label="麦克风音量"></meter></div>
-    <div class="actions"><button id="start" disabled>开始录音与翻译</button><button id="stop" class="danger" disabled>停止并保存</button></div>
-    <p class="muted">约每 10 秒处理一段；译文会有延迟。原始录音先存到本机，再排队识别。请保持前台和屏幕亮起；切换应用将停止并保存。</p>
-    <p id="queue-state" role="status">等待离线资源就绪</p>
-    <p id="speed-state" class="muted">原声每约 10 秒自动保存；停止时保存末尾片段。</p>
-    <p id="inference-state" class="muted" role="status">离线模式复用本机模型；联网模式在云端识别与翻译。</p>
-  </section>
-  <div id="error" class="error" role="alert" hidden></div>
-  <section class="card notes">
-    <div class="section-heading"><h2>我的课堂</h2><button id="refresh" class="text-button">刷新</button></div>
-    <label for="history">选择已保存的课堂</label><select id="history"><option value="">还没有课堂记录</option></select>
-    <div class="actions export"><button id="export-text" class="secondary" disabled>导出文字</button><button id="export-audio" class="secondary" disabled>导出录音 WAV</button><button id="retry" class="secondary" disabled>继续处理 / 重试</button><button id="retranscribe" class="secondary" disabled>按新设置重新识别</button><button id="delete" class="text-button" disabled>删除课堂</button></div>
-    <p id="session-info" class="muted"></p>
-    <p id="playback-note" class="muted" hidden></p><audio id="playback-audio" controls hidden></audio>
-    <div class="tabs" role="tablist" aria-label="文字显示语言"><button role="tab" aria-selected="true" data-view="all">对照</button><button role="tab" aria-selected="false" data-view="original">原文</button><button role="tab" aria-selected="false" data-view="zh">中文</button><button role="tab" aria-selected="false" data-view="en">English</button></div>
-    <div id="transcript" aria-live="polite"><div class="empty"><span aria-hidden="true">◉</span><h3>每一段课堂，都有迹可循</h3><p>选择翻译方式后开始录音，原文和译文会逐段出现在这里。</p></div></div>
-  </section>
-  <footer>半拍 0.7.4 · 离线模式本机处理 · 联网模式上传待处理录音与文字<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
-</main><script type="module" src="./app.mjs"></script>
+
+</div></dialog>
+<dialog id="library-editor" class="editor-dialog" aria-labelledby="editor-heading"><form id="editor-form"><header class="dialog-header"><h2 id="editor-heading">新建项目</h2><button type="button" id="editor-close" class="icon-button" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header><div class="dialog-body"><label for="editor-name">名称</label><input id="editor-name" maxlength="100" required autocomplete="off"><p id="editor-description" class="muted">按课程、研究方向或学期整理你的课堂。</p><p id="editor-error" class="error" role="alert" hidden></p><div class="editor-actions"><button id="remove-project" type="button" class="danger-text" hidden>删除项目</button><button type="button" id="editor-cancel" class="secondary">取消</button><button type="submit">保存</button></div></div></form></dialog>
+<script type="module" src="./app.mjs"></script>
 </body></html>

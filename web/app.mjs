@@ -4,9 +4,10 @@ import {LocalInference} from './inference-client.mjs';
 import {downloadResources} from './downloads.mjs';
 import {CloudInference} from './cloud-client.mjs';
 import {prepareSpeech} from './audio-preprocess.mjs';
+import {WorkspaceLibrary} from './workspace-library.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v11-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v12-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
@@ -14,6 +15,7 @@ let stream, context, capture, source, mute, resampler, wakeLock;
 let pending = new Float32Array(SAMPLE_RATE * CHUNK_SECONDS), offset = 0, writtenSamples = 0, sequence = 0;
 let writes = Promise.resolve(), unsaved = [], flushResolver, queueRequested = false;
 let playbackURL, activeAudio, totalProcessingSeconds = 0, totalProcessedAudio = 0;
+let library, cloudVerified = false;
 const localInference = new LocalInference({onProgress: state => { $('inference-state').textContent = state.text; }});
 
 function error(message) { $('error').hidden = false; $('error').textContent = message; }
@@ -45,7 +47,7 @@ function controls() {
   $('benchmark').disabled = !offlineReady || starting || recording || stopping || processing || modelBusy;
   $('download-source').disabled = starting || recording || stopping || processing || modelBusy;
   $('cancel-download').hidden = !downloadController;
-  $('history').disabled = starting || recording || stopping || processing || unsaved.length > 0;
+  library?.setLocked(starting || recording || stopping || processing || modelBusy || unsaved.length > 0);
   $('title').disabled = starting || recording || stopping;
   $('mode').disabled = starting || recording || stopping;
   for (const id of ['speech-language', 'execution']) $(id).disabled = starting || recording || stopping || processing || modelBusy;
@@ -54,6 +56,9 @@ function controls() {
   $('retry').disabled ||= !sessionReady();
   $('retranscribe').disabled ||= !selectedReady();
   for (const id of ['engine', 'cloud-url', 'cloud-code', 'cloud-consent', 'cloud-check']) $(id).disabled = starting || recording || stopping || processing || modelBusy;
+  $('start').hidden = recording || stopping; $('stop').hidden = !recording && !stopping;
+  $('connection-label').textContent = cloudSelected() ? (cloudVerified ? '联网 · 已连接' : '联网 · 设置连接') : (offlineReady ? '离线 · 已就绪' : '离线 · 待准备');
+  $('connection-settings').classList.toggle('ready', cloudSelected() ? cloudVerified : offlineReady);
 }
 
 async function startServiceWorker() {
@@ -179,10 +184,11 @@ async function startRecording() {
     resampler = new Downsampler(context.sampleRate);
     activeAudio?.pause();
     current = {id: crypto.randomUUID(), title: $('title').value.trim() || new Date().toLocaleString('zh-CN'), created: Date.now(), duration: 0, mode: $('mode').value,
-      language: cloudSelected() ? 'mixed' : $('speech-language').value, execution: $('execution').value, engine: $('engine').value};
+      language: cloudSelected() ? 'mixed' : $('speech-language').value, execution: $('execution').value, engine: $('engine').value, projectId:library.draftProjectId};
     localInference.setMode(current.execution);
     await db.saveSession(current);
     sequence = 0; writtenSamples = 0; offset = 0; unsaved = []; writes = Promise.resolve();
+    totalProcessingSeconds = 0; totalProcessedAudio = 0;
     capture = new AudioWorkletNode(context, 'lecture-capture');
     capture.port.onmessage = ({data}) => {
       if (data === 'flushed') { flushResolver?.(); flushResolver = null; }
@@ -318,23 +324,18 @@ async function processQueue() {
   }
 }
 async function refreshHistory() {
-  const records = (await db.sessions()).sort((a,b) => b.created - a.created);
-  $('history').replaceChildren();
-  for (const record of records) {
-    const option = document.createElement('option'); option.value = record.id; option.textContent = `${record.title} · ${clock(record.duration)}`;
-    $('history').append(option);
-  }
-  if (current) $('history').value = current.id;
-  else if (records.length) {current = records[0]; $('history').value = current.id;}
-  if (!records.length) { const option = document.createElement('option'); option.textContent = '还没有课堂记录'; option.value = ''; $('history').append(option); }
+  await library.refresh();
   controls(); await render();
 }
 function textElement(tag, text, className) {const e = document.createElement(tag); e.textContent = text; if (className) e.className = className; return e;}
 async function render() {
-  if (!current) return;
+  $('welcome').hidden = !!current; $('notes-panel').hidden = !current;
+  if (!current) { $('transcript').replaceChildren(); return; }
   const list = (await db.chunks(current.id)).sort((a,b) => a.sequence - b.sequence);
   const completed = list.filter(c => c.status === 'done').length;
-  $('session-info').textContent = `${current.title} · ${clock(current.duration)} · ${completed}/${list.length} 段处理完成。文字时间为片段时间，非逐字字幕时间。${current.engine === 'cloud' ? ' 联网处理 · Cloudflare Workers AI' : ' 本机处理'}`;
+  $('session-title').textContent = current.title;
+  $('session-date').textContent = new Date(current.created).toLocaleString('zh-CN',{month:'long',day:'numeric',weekday:'long',hour:'2-digit',minute:'2-digit'});
+  $('session-info').textContent = `${clock(current.duration)} · ${completed}/${list.length} 段完成 · ${current.engine === 'cloud' ? '联网翻译' : '离线翻译'}`;
   $('transcript').replaceChildren();
   if (!list.length) {$('transcript').append(textElement('p', '正在等待第一个录音片段，约 10 秒后保存。', 'muted')); return;}
   const labels = {original:'中英混合原文', zh:'完整中文', en:'Full English'};
@@ -401,12 +402,22 @@ async function exportFile(type) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
 
-$('engine').onchange = engineDisplay;
-for (const id of ['cloud-url','cloud-code','cloud-consent']) $(id).addEventListener('input', controls);
+function resetPlayback() {activeAudio?.pause();$('playback-audio').hidden=true;$('playback-note').hidden=true;}
+library = new WorkspaceLibrary({db,getCurrent:()=>current,report:fail,
+  onSelect:async id=>{resetPlayback();clearError();current=(await db.sessions()).find(s=>s.id===id);unsaved=[];$('timer').textContent=clock(current?.duration || 0);controls();await render();$('workspace-scroll').scrollTop=0;},
+  onNew:()=>{resetPlayback();clearError();current=null;unsaved=[];$('title').value='';$('timer').textContent='00:00:00';$('record-state').textContent='准备开始一堂新课';controls();void render();$('workspace-scroll').scrollTop=0;},
+  onMove:async projectId=>{if(!current)return;current={...current,projectId};await db.saveSession(current);await render();},
+  onRename:async title=>{if(!current)return;current={...current,title};await db.saveSession(current);await render();}
+});
+for(const id of ['open-settings','connection-settings','welcome-settings','composer-settings'])$(id).onclick=()=>{library.toggleSidebar(false);$('settings-dialog').showModal();};
+$('close-settings').onclick=()=>$('settings-dialog').close();
+$('engine').onchange = () => {cloudVerified=false;try{localStorage.setItem('lecture-engine',$('engine').value);}catch{}engineDisplay();};
+for (const id of ['cloud-url','cloud-code','cloud-consent']) $(id).addEventListener('input', ()=>{cloudVerified=false;controls();});
 $('cloud-check').onclick = async () => {
   clearError(); modelBusy = true; controls();
   try {
     const client = cloudClient(); const configuration = await client.check();
+    cloudVerified = true;
     localStorage.setItem('lecture-cloud-url', client.url);
     $('cloud-status').textContent = configuration.directTranslation === true
       ? '服务已连接，提速版后台已启用。请先短录测试；每段会显示识别和翻译各自用时。'
@@ -418,7 +429,6 @@ $('prepare').onclick = prepare; $('benchmark').onclick = benchmark;
 $('cancel-download').onclick = () => downloadController?.abort();
 $('start').onclick = startRecording; $('stop').onclick = () => stopRecording().catch(fail);
 $('refresh').onclick = () => refreshHistory().catch(fail);
-$('history').onchange = async () => {activeAudio?.pause(); $('playback-audio').hidden = true; $('playback-note').hidden = true; current = (await db.sessions()).find(s => s.id === $('history').value); unsaved = []; controls(); await render();};
 $('export-text').onclick = () => exportFile('text').catch(fail);
 $('export-audio').onclick = () => exportFile('audio').catch(fail);
 $('retry').onclick = async () => {
@@ -464,7 +474,7 @@ window.addEventListener('pagehide', () => {if (recording) {enqueue(); stream?.ge
 window.addEventListener('unhandledrejection', e => fail(e.reason));
 
 async function init() {
-  try { $('cloud-url').value = localStorage.getItem('lecture-cloud-url') || ''; } catch {}
+  try { $('cloud-url').value = localStorage.getItem('lecture-cloud-url') || ''; const engine=localStorage.getItem('lecture-engine');$('engine').value=engine==='cloud'||(!engine&&$('cloud-url').value)?'cloud':'offline'; } catch {}
   engineDisplay();
   await refreshHistory();
   await startServiceWorker();

@@ -1,0 +1,33 @@
+import 'fake-indexeddb/auto';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as db from '../web/db.mjs';
+
+test('projects organize, rename and release lectures without modifying their recordings',async()=>{
+  await db.saveProject({id:'robotics',name:'Robotics',created:1});
+  const record={id:'lecture-1',title:'运动控制',created:2,duration:3,projectId:'robotics'};
+  const audio=new Int16Array([-31000,12,800,30000]).buffer;
+  await db.saveSession(record);
+  await db.saveChunk({id:'lecture-1:0',session:record.id,sequence:0,audio,original:'今天学习 neural networks',zh:'今天学习神经网络',en:'Today we study neural networks.',status:'done'});
+  await db.saveSession({id:'lecture-2',title:'未归类旧课堂',created:1,duration:1});
+  assert.deepEqual((await db.findSessions('',{projectId:'robotics'})).map(s=>s.id),['lecture-1']);
+  assert.deepEqual((await db.findSessions('',{projectId:''})).map(s=>s.id),['lecture-2']);
+  for(const query of ['运动控制','ROBOTICS','NEURAL','神经网络','Ｔｏｄａｙ'])assert.equal((await db.findSessions(query))[0].id,'lecture-1');
+  assert.equal((await db.findSessions('不存在')).length,0);
+  assert.equal((await db.findSessions('neural',{projectId:''})).length,0);
+  assert.equal((await db.findSessions('neural'))[0].audio,undefined);
+  await db.saveProject({id:'robotics',name:'机器人原理',created:1});
+  assert.equal((await db.findSessions('机器人原理')).length,1);
+  await db.removeProject('robotics');
+  assert.equal((await db.projects()).length,0);
+  assert.equal((await db.findSessions('',{projectId:''})).length,2);
+  const saved=await db.getChunk('lecture-1:0');
+  assert.deepEqual(new Int16Array(saved.audio),new Int16Array(audio));
+  assert.equal(saved.en,'Today we study neural networks.');
+  await db.saveProject({id:'next',name:'下一学期',created:5});
+  const moved=(await db.sessions()).find(s=>s.id===record.id);
+  await db.saveSession({...moved,projectId:'next'});
+  assert.equal((await db.findSessions('',{projectId:'next'})).length,1);
+  assert.deepEqual(new Int16Array((await db.getChunk('lecture-1:0')).audio),new Int16Array(audio));
+  await assert.rejects(db.saveProject({id:'bad',name:'   '}),/项目名称/);
+});
