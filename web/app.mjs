@@ -2,12 +2,12 @@ import * as db from './db.mjs';
 import {SAMPLE_RATE, CHUNK_SECONDS, Downsampler, pcm16, floats, wavHeader, clock, trimOverlap} from './core.mjs';
 import {LocalInference} from './inference-client.mjs';
 import {downloadResources} from './downloads.mjs';
-import {CloudInference} from './cloud-client.mjs';
+import {CloudInference, gatewayURL} from './cloud-client.mjs';
 import {prepareSpeech} from './audio-preprocess.mjs';
 import {WorkspaceLibrary} from './workspace-library.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v12-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v13-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
@@ -16,6 +16,7 @@ let pending = new Float32Array(SAMPLE_RATE * CHUNK_SECONDS), offset = 0, written
 let writes = Promise.resolve(), unsaved = [], flushResolver, queueRequested = false;
 let playbackURL, activeAudio, totalProcessingSeconds = 0, totalProcessedAudio = 0;
 let library, cloudVerified = false;
+let connectionCheck;
 const localInference = new LocalInference({onProgress: state => { $('inference-state').textContent = state.text; }});
 
 function error(message) { $('error').hidden = false; $('error').textContent = message; }
@@ -414,16 +415,25 @@ $('close-settings').onclick=()=>$('settings-dialog').close();
 $('engine').onchange = () => {cloudVerified=false;try{localStorage.setItem('lecture-engine',$('engine').value);}catch{}engineDisplay();};
 for (const id of ['cloud-url','cloud-code','cloud-consent']) $(id).addEventListener('input', ()=>{cloudVerified=false;controls();});
 $('cloud-check').onclick = async () => {
+  if (connectionCheck) return;
+  const controller = new AbortController(); connectionCheck = controller;
   clearError(); modelBusy = true; controls();
+  $('cloud-status').textContent = '正在检查连接（最多 15 秒），请保持页面在前台…';
+  $('cloud-check').textContent = '正在检查…'; $('cloud-cancel').hidden = false;
   try {
-    const client = cloudClient(); const configuration = await client.check();
+    const client = cloudClient(); const configuration = await client.check({signal:controller.signal});
     cloudVerified = true;
     localStorage.setItem('lecture-cloud-url', client.url);
     $('cloud-status').textContent = configuration.directTranslation === true
       ? '服务已连接，提速版后台已启用。请先短录测试；每段会显示识别和翻译各自用时。'
       : '服务已连接，但后台仍是旧版。请更新 Cloudflare 部署代码以启用翻译提速，再短录测试。';
-  } catch (e) { $('cloud-status').textContent = `配置检查未通过：${e.message || String(e)}`; fail(e); }
-  finally { modelBusy = false; controls(); }
+  } catch (e) { cloudVerified = false; $('cloud-status').textContent = e.code === 'cancelled' ? e.message : `配置检查未通过：${e.message || String(e)}`; if (e.code !== 'cancelled') fail(e); }
+  finally { connectionCheck = null; modelBusy = false; $('cloud-check').textContent = '检查服务配置'; $('cloud-cancel').hidden = true; controls(); }
+};
+$('cloud-cancel').onclick = () => connectionCheck?.abort();
+$('gateway-status').onclick = event => {
+  try { event.currentTarget.href = gatewayURL($('cloud-url').value) + '/'; }
+  catch {event.preventDefault();$('cloud-status').textContent='请先填写有效的 HTTPS 服务地址';}
 };
 $('prepare').onclick = prepare; $('benchmark').onclick = benchmark;
 $('cancel-download').onclick = () => downloadController?.abort();

@@ -31,11 +31,15 @@ test('workspace connects, records, searches and organizes a lecture through its 
   globalThis.AudioWorkletNode=window.AudioWorkletNode=class{constructor(){capture=this;this.port={postMessage:()=>this.port.onmessage({data:'flushed'})};}connect(){}disconnect(){}};
   globalThis.caches={open:async()=>({match:async()=>undefined})};
   globalThis.confirm=()=>true;
-  let transcriptions=0,translations=0;
+  let transcriptions=0,translations=0,checkBehavior='success';
   globalThis.fetch=async(url,options)=>{
     if(String(url).startsWith('./'))return Response.json(JSON.parse(await fs.readFile(new URL('../web/'+String(url).slice(2),import.meta.url))));
     assert.equal(options.headers.Authorization,'Bearer test-personal-code-1234');
-    if(url.endsWith('/check'))return Response.json({ready:true,directTranslation:true});
+    if(url.endsWith('/check')) {
+      if(checkBehavior==='abort')throw new DOMException('Fetch is aborted','AbortError');
+      if(checkBehavior==='stall')return new Promise(()=>{});
+      return Response.json({ready:true,directTranslation:true});
+    }
     if(url.endsWith('/transcribe')){transcriptions++;return Response.json({original:'你好，Good morning. We study robotics.',timing:{modelMs:1}});}
     if(url.endsWith('/translate')){translations++;return Response.json({zh:'你好，早上好。我们学习机器人。',en:'Hello, good morning. We study robotics.',timing:{modelMs:1}});}
     throw Error('Unexpected URL');
@@ -47,7 +51,15 @@ test('workspace connects, records, searches and organizes a lecture through its 
   $('open-settings').onclick();assert.equal($('settings-dialog').hasAttribute('open'),true);assert.equal($('workspace').inert,false);
   $('cloud-code').value='test-personal-code-1234';$('cloud-consent').checked=true;
   $('cloud-code').dispatchEvent(new window.Event('input'));await $('cloud-check').onclick();
-  assert.match($('cloud-status').textContent,/提速版/);$('close-settings').onclick();
+  assert.match($('cloud-status').textContent,/提速版/);
+  checkBehavior='abort';await $('cloud-check').onclick();
+  assert.match($('cloud-status').textContent,/连接被浏览器中断/);assert.equal($('cloud-check').disabled,false);
+  checkBehavior='stall';const pendingCheck=$('cloud-check').onclick();
+  assert.equal($('cloud-check').disabled,true);assert.equal($('cloud-cancel').hidden,false);
+  $('cloud-cancel').onclick();await pendingCheck;
+  assert.match($('cloud-status').textContent,/已取消/);assert.equal($('cloud-check').disabled,false);assert.equal($('cloud-cancel').hidden,true);
+  checkBehavior='success';await $('cloud-check').onclick();
+  $('close-settings').onclick();
   $('new-project').onclick();$('editor-name').value='Robotics';$('editor-form').dispatchEvent(new window.Event('submit',{cancelable:true}));
   await waitFor(()=>$('project-list').textContent.includes('Robotics'));
   $('title').value='第一讲 · 机器人';await $('start').onclick();

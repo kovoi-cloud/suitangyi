@@ -5,6 +5,33 @@ import {CloudInference, gatewayURL} from '../web/cloud-client.mjs';
 import {wavHeader} from '../web/core.mjs';
 const origin = 'https://kovoi-cloud.github.io';
 const env = {ALLOWED_ORIGIN:origin, ACCESS_TOKEN:'personal-code-for-testing', AI:{run:async()=>{throw Error('must not call')}}};
+test('a stuck connection check has a bounded deadline, aborts its request and can be retried manually',async()=>{
+  let calls=0, firstSignal;
+  const cloud=new CloudInference({url:'https://gateway.example',accessCode:env.ACCESS_TOKEN,checkTimeoutMs:10,
+    fetchImpl:async(_url,options)=>{calls++;if(calls===1){firstSignal=options.signal;return new Promise(()=>{});}return Response.json({ready:true});}});
+  await assert.rejects(cloud.check(),e=>e.code==='timeout' && /连接检查超时/.test(e.message));
+  assert.equal(firstSignal.aborted,true);assert.equal(calls,1); // No automatic retries.
+  assert.equal((await cloud.check()).ready,true);assert.equal(calls,2);
+});
+test('Safari interruption and user cancellation have actionable messages and never retry inference',async()=>{
+  let calls=0;
+  const cloud=new CloudInference({url:'https://gateway.example',accessCode:env.ACCESS_TOKEN,
+    fetchImpl:async()=>{calls++;throw new DOMException('Fetch is aborted','AbortError');}});
+  await assert.rejects(cloud.check(),e=>e.code==='interrupted' && /保持页面在前台/.test(e.message));
+  await assert.rejects(cloud.translate('Hello'),e=>e.code==='interrupted');assert.equal(calls,2);
+  const cancel=new AbortController();let signal;
+  const waiting=new CloudInference({url:'https://gateway.example',accessCode:env.ACCESS_TOKEN,
+    fetchImpl:async(_url,options)=>{signal=options.signal;return new Promise(()=>{});}});
+  const result=waiting.check({signal:cancel.signal});cancel.abort();
+  await assert.rejects(result,e=>e.code==='cancelled');assert.equal(signal.aborted,true);
+});
+test('configuration checks reject unrelated JSON and time out while the response body is stalled',async()=>{
+  const wrong=new CloudInference({url:'https://gateway.example',accessCode:env.ACCESS_TOKEN,fetchImpl:async()=>Response.json({message:'hello'})});
+  await assert.rejects(wrong.check(),/没有返回半拍服务/);
+  const body=new CloudInference({url:'https://gateway.example',accessCode:env.ACCESS_TOKEN,checkTimeoutMs:10,
+    fetchImpl:async()=>({ok:true,json:()=>new Promise(()=>{})})});
+  await assert.rejects(body.check(),e=>e.code==='timeout');
+});
 test('browser transport keeps the Window receiver for configuration, recognition and translation', async t => {
   const paths = [];
   t.mock.method(globalThis, 'fetch', async function(url, options) {
