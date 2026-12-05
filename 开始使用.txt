@@ -1,4 +1,4 @@
-耳朵开挂 0.7：新增直接使用 Cloudflare AI 的联网模式，无需 Groq。
+半拍 0.7.2：新增直接使用 Cloudflare AI 的联网模式，无需 Groq。
 
 请先阅读“联网使用说明.txt”。已经下载的离线模型及本机课堂无需删除。
 网页地址：https://kovoi-cloud.github.io/suitangyi/

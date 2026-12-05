@@ -1,4 +1,4 @@
-name: Publish offline lecture translator
+name: Publish Banpai Translator
 
 on:
   push:

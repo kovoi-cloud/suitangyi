@@ -6,7 +6,7 @@ import {CloudInference} from './cloud-client.mjs';
 import {prepareSpeech} from './audio-preprocess.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v8-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v9-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
