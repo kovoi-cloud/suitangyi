@@ -7,7 +7,7 @@ export function gatewayURL(value) {
 export class CloudInference {
   constructor({url, accessCode, fetchImpl = globalThis.fetch}) {
     this.url = gatewayURL(url); this.accessCode = accessCode; this.fetch = fetchImpl;
-    if (!accessCode || accessCode.length < 16) throw new Error('请输入至少 16 位的个人服务访问口令（不是 Groq API 密钥）');
+    if (!accessCode || accessCode.length < 16) throw new Error('请输入至少 16 位的个人服务访问口令');
   }
   async request(path, body, contentType, language = 'mixed') {
     const response = await this.fetch(`${this.url}/${path}`, {method: 'POST', redirect: 'error', cache: 'no-store',

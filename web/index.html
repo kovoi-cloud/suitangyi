@@ -20,10 +20,10 @@
       <p>联网模式无需下载模型，约每 10 秒上传已保存的录音片段，返回中英混合原文、完整中文和完整英文。需要保持前台和稳定网络。</p>
       <label for="cloud-url">个人联网服务地址</label><input id="cloud-url" type="url" inputmode="url" placeholder="https://你的服务.workers.dev" autocomplete="off">
       <label for="cloud-code">个人服务访问口令</label><input id="cloud-code" type="password" minlength="16" autocomplete="off" placeholder="配置服务时设置的口令，不是 API 密钥">
-      <p class="muted">口令仅在本次页面内存中使用，重开后重新填写。Groq API 密钥保存在你的服务器中。</p>
-      <label class="consent"><input id="cloud-consent" type="checkbox"> 同意将待处理的录音与原文发送到个人联网服务及 Groq 处理</label>
-      <button id="cloud-check" class="secondary">检查服务配置</button><p id="cloud-status" role="status">尚未连接。请先使用 Groq 免费计划，不升级付费。</p>
-      <p class="muted">免费计划有请求、音频和文字额度限制；达到限制会暂停处理，原声保留，不自动切换其他服务。账号是否收费由 Groq 计划决定，本网页不能限制已升级账号的账单。</p>
+      <p class="muted">口令仅在本次页面内存中使用，重开后重新填写。无需外部 AI 账号或 API 密钥，模型通过 Cloudflare 的 AI 绑定调用。</p>
+      <label class="consent"><input id="cloud-consent" type="checkbox"> 同意将待处理的录音与原文发送到个人联网服务及 Cloudflare Workers AI 处理</label>
+      <button id="cloud-check" class="secondary">检查服务配置</button><p id="cloud-status" role="status">尚未连接。请使用 Cloudflare Workers 免费计划，不升级付费。</p>
+      <p class="muted">免费计划有请求、音频和文字额度限制；达到限制会暂停处理，原声保留，不自动切换其他服务。账号是否收费由 Cloudflare 计划决定，本网页不能限制已升级账号的账单。</p>
     </div>
   </section>
   <section class="card" id="setup-panel">
@@ -61,6 +61,6 @@
     <div class="tabs" role="tablist" aria-label="文字显示语言"><button role="tab" aria-selected="true" data-view="all">对照</button><button role="tab" aria-selected="false" data-view="original">原文</button><button role="tab" aria-selected="false" data-view="zh">中文</button><button role="tab" aria-selected="false" data-view="en">English</button></div>
     <div id="transcript" aria-live="polite"><div class="empty"><span aria-hidden="true">◉</span><h3>每一段课堂，都有迹可循</h3><p>选择翻译方式后开始录音，原文和译文会逐段出现在这里。</p></div></div>
   </section>
-  <footer>随堂译 0.6 · 离线模式本机处理 · 联网模式上传待处理录音与文字<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
+  <footer>随堂译 0.7 · 离线模式本机处理 · 联网模式上传待处理录音与文字<br>自动识别可能出错，术语和中英切换请结合录音核对。<br><a href="./privacy.html">数据与离线说明</a></footer>
 </main><script type="module" src="./app.mjs"></script>
 </body></html>

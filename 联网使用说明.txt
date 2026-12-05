@@ -1,38 +1,28 @@
-随堂译 0.6 联网模式接入说明
+随堂译 0.7 — Cloudflare 免费方案（无需 Groq）
 
-当前状态：代码及模拟接口检查完成，尚未部署个人网关，也未配置真实 Groq 密钥。现有公开网址在发布成功前仍是上一版。不能把检查通过理解为真实语音识别已验证。
+状态：代码、静态包与模拟接口测试已完成。个人 Cloudflare Worker 尚未部署，AI 模型权限、真实识别、手机速度与长课堂尚未实测。
 
-账号准备
-1. 打开 https://console.groq.com/ 注册并保持 Free 计划，不添加支付方式、不升级 Developer。
-2. 在账号后台确认 Whisper large v3 与文字模型权限及 Limits。官方当前公开默认音频限额约每分钟 20 请求、每小时 7200 音频秒、每日 28800 音频秒；文字另受每日请求、token 限额约束。以账号实际显示为准，不能直接换算为保证可用的课堂时长。
-3. 创建 API Key，仅自己保存。不要把真实密钥写入源码、公开 GitHub、截图或聊天。
-4. 打开 https://dash.cloudflare.com/ 注册免费账号。使用 Workers 免费计划，不开通付费计划。GitHub Pages 只能托管网页，个人网关放在 Worker。
+你已经登录 Cloudflare，接下来在网页操作即可，无需 Mac、域名或外部 AI API 密钥。
+1. 在 Cloudflare 控制台点击 Create app（创建应用），进入 Worker 创建流程。如果有选项，选 Start with Hello World / Hello World 示例。不要选择上传静态网站。
+2. 名称可填 suitangyi-personal-api，创建并部署免费 Worker；若出现订阅或付费页面先停止，不升级套餐。
+3. 打开 Worker 的 Edit code（编辑代码）。用本工程 server/worker.mjs 的完整内容替换示例代码，点击 Deploy。也可用同目录的 Cloudflare部署代码.js（内容相同）。
+4. 在 Worker 的 Bindings（绑定）中选择 Add binding → Workers AI，变量名填 AI，保存并部署。不是 API Token，也不需要绑定 Groq。
+5. 在 Worker 的 Settings → Variables and Secrets 添加一个 Secret：名称 ACCESS_TOKEN，值为自己随机设置的至少 16 位个人服务访问口令（建议 32 位）。保存部署并自己保管，不发给聊天、不放截图或 GitHub。
+6. 网页来源默认只允许 https://kovoi-cloud.github.io 。使用本项目原来的网址不用设置；若更换前端来源，再添加普通变量 ALLOWED_ORIGIN，填写新来源（不带路径和末尾斜杠）。
+7. 打开 Worker 的 HTTPS 网址，状态页面应该显示 version 0.7、aiBinding true、accessCodeConfigured true。这个页面只检查配置，不运行模型，不消耗 AI 额度，也不表示真实识别已通过。
+8. 在手机重开 https://kovoi-cloud.github.io/suitangyi/ ，确认页脚 0.7。选择联网模式，填刚才的 Worker HTTPS 地址与个人服务访问口令，勾选上传说明，再检查服务配置。
+9. 先短录一段中英夹杂讲话，停止后对照原声、原文、中文和英文。约每 10 秒上传一段，尚不能承诺句子级实时字幕、课堂准确率和手机延迟。
 
-部署网关（网页操作，无需 Mac）
-1. Cloudflare 控制台的 Workers & Pages 中创建 Worker，把 server/worker.mjs 完整粘贴到编辑器，保存部署。设置变量后需重新部署使其生效。
-2. 在 Worker 设置添加 Secret：GROQ_API_KEY 为上一步的 Groq 密钥；ACCESS_TOKEN 为自己随机生成的至少 16 位个人访问口令（建议 32 位）。两者不同，不要把 Groq 密钥当网页口令。
-3. 添加普通变量 ALLOWED_ORIGIN，现有 GitHub Pages 网页填写 https://kovoi-cloud.github.io （只填来源，不带 /suitangyi/ 路径，不带末尾斜杠）。
-4. 可选普通变量 ASR_MODEL 默认为 whisper-large-v3；TRANSLATION_MODEL 默认为 qwen/qwen3.8-27b。若账号无该模型或已退役，应先在 Groq Models 后台确认可用的中英文字模型再修改，不自动回退付费模型。
-5. 保留 HTTPS Worker 网址。网关只允许指定来源、POST、正确访问口令和大小受限的录音/文字；CORS 本身不是身份认证，个人访问口令必须保密。
-6. 不启用包含请求正文的日志。项目不会主动持久保存音频与文字；供应商的留存按其政策与账号设置。
+免费额度与数据
+- 保持 Workers Free 免费计划，不升级付费。Workers AI 的 10,000 Neurons 每日共享额度供语音与文字模型一起消耗，不是每个模型各一份，不等于固定免费小时数；以控制台实际显示为准。
+- 供应商在 UTC 00:00（北京时间 08:00）重置每日额度。超过免费限制时调用会失败，本应用保留原声与已有文字，恢复后手动重试；不会自动升级、充值或切换供应商。
+- 如果账号本身已经是付费计划，调用可能计费，本网页不能代替供应商账单限制。
+- 音频与原文会发送到个人 Worker / Cloudflare Workers AI。网关源码不主动持久保存录音和文字，不输出用户内容到日志；供应商处理及留存受其政策与设置约束。
+- 口令仅在本次网页内存中保存，重开后重新填写。Worker Secret 不写进公开源码。
+- 重要课堂及时导出 WAV/TXT。切后台停止并保存，请保持前台及屏幕亮起；不承诺锁屏持续录音。
 
-手机操作（需先将 0.6 网页发布到原网址）
-1. Safari 重开 https://kovoi-cloud.github.io/suitangyi/ ，确认页脚 0.6；原有课堂和模型无需删除。
-2. 选择“联网 · 使用个人云服务”，填 HTTPS Worker 地址及 ACCESS_TOKEN；不是 Groq API 密钥。
-3. 勾选上传说明，点击检查服务配置。此检查只验证网关配置和访问，不调用模型，不验证账号额度或真实准确率。
-4. 先短录“你好，good morning，nice to meet you”，停止后核对原文和双译文。仍按约 10 秒分块，不能保证一句话级即时字幕；延迟取决于网络与服务，长课堂需真机测试。
-5. 遇到 429 或断网，原声继续保存在本机；不会自动重试消耗额度，也不会自动付费。恢复后手动重试。录音或文字若未保存成功，按页面提示立即导出。
-6. 网页重开后需重新填写个人口令。已有课堂默认沿用原来的处理方式；需要联网重新处理旧课堂时选择它，点“按新设置重新识别”，先导出旧文字并确认上传与替换。
-7. 保持网页前台和屏幕亮着；切后台停止并保存，不能承诺锁屏录音。重要课堂导出 WAV/TXT，本项目不自动同步 iPhone/iPad。
-
-开发命令（可选）
-Node 22 测试：npm test
-静态检查：python3 scripts/check.py
-Worker CLI：在 server 目录用 Wrangler 登录、设置两个 Secret 后部署；不把密钥写入 wrangler.jsonc。
-
-公开依据（核对日期 2026-12-05）
-https://soniox.com/blog/2025-10-27-free-credits-update-for-soniox-api
-https://console.groq.com/docs/speech-to-text
-https://console.groq.com/docs/rate-limits
-https://console.groq.com/docs/billing-faqs
-https://console.groq.com/docs/models
+官方依据（核对日期 2026-12-05）
+https://developers.cloudflare.com/workers-ai/platform/pricing/
+https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/
+https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/
+https://developers.cloudflare.com/workers-ai/get-started/workers-wrangler/

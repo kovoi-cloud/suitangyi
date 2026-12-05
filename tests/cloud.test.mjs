@@ -4,13 +4,13 @@ import worker, {handleRequest} from '../server/worker.mjs';
 import {CloudInference, gatewayURL} from '../web/cloud-client.mjs';
 import {wavHeader} from '../web/core.mjs';
 const origin = 'https://kovoi-cloud.github.io';
-const env = {ALLOWED_ORIGIN:origin, ACCESS_TOKEN:'personal-code-for-testing', GROQ_API_KEY:'provider-secret-for-testing'};
+const env = {ALLOWED_ORIGIN:origin, ACCESS_TOKEN:'personal-code-for-testing', AI:{run:async()=>{throw Error('must not call')}}};
 function request(path, body='{}', extra={}) {
   return new Request(`https://gateway.example/${path}`, {method:'POST',headers:{Origin:origin, Authorization:`Bearer ${env.ACCESS_TOKEN}`, ...extra},body});
 }
 test('provider calls are blocked without configured secrets, allowed origin and access code',async()=>{
   let calls = 0; const noFetch=async()=>{calls++;throw Error('must not call');};
-  assert.equal((await handleRequest(request('check'),{},noFetch)).status,403);
+  assert.equal((await handleRequest(request('check'),{},noFetch)).status,503);
   assert.equal((await handleRequest(request('check'),{ALLOWED_ORIGIN:origin},noFetch)).status,503);
   assert.equal((await handleRequest(request('check','{}',{Authorization:'Bearer wrong'}),env,noFetch)).status,401);
   assert.equal((await handleRequest(request('check','{}',{Origin:'https://other.example'}),env,noFetch)).status,403);
@@ -24,21 +24,23 @@ test('Worker default fetch handler does not mistake execution context for fetch'
 });
 test('cloud client and gateway preserve mixed original speech and both complete translations',async()=>{
   let calls=0;
-  const upstream=async(url,options)=>{
-    calls++; assert.equal(options.headers.Authorization,`Bearer ${env.GROQ_API_KEY}`);
-    if(url.endsWith('/audio/transcriptions')) {
-      assert.equal(options.body.get('model'),'whisper-large-v3');
-      assert.equal(options.body.has('language'),false); // mixed speech must not be forced into Chinese
-      assert.match(options.body.get('prompt'),/English/);
-      return Response.json({text:'你好，good morning，nice to meet you。'});
+  const run=async(model,input)=>{
+    calls++;
+    if(model === '@cf/openai/whisper-large-v3-turbo') {
+      assert.equal('language' in input,false); // mixed speech must not be forced into Chinese
+      assert.equal(input.task,'transcribe');
+      assert.equal(input.audio.contentType,'audio/wav');
+      const audio = await new Response(input.audio.body).arrayBuffer();
+      assert.equal(audio.byteLength,32044);
+      return {text:'你好，good morning，nice to meet you。'};
     }
-    const payload=JSON.parse(options.body);
+    assert.equal(model,'@cf/qwen/qwen3.8-27b');
+    const payload=input;
     assert.equal(payload.messages[1].content,'你好，good morning，nice to meet you。');
-    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({zh:'你好，早上好，很高兴认识你。',en:'Hello, good morning, nice to meet you.'})}}]});
+    return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({zh:'你好，早上好，很高兴认识你。',en:'Hello, good morning, nice to meet you.'})}}]};
   };
   const transport=async(url,options)=>{
-    assert.ok(!JSON.stringify(options).includes(env.GROQ_API_KEY));
-    return handleRequest(new Request(url,{...options,headers:{...options.headers,Origin:origin}}),env,upstream);
+    return handleRequest(new Request(url,{...options,headers:{...options.headers,Origin:origin}}),{...env,AI:{run}});
   };
   const cloud=new CloudInference({url:'https://gateway.example/',accessCode:env.ACCESS_TOKEN,fetchImpl:transport});
   const wav=new Blob([wavHeader(16000),new ArrayBuffer(32000)]);
@@ -51,12 +53,12 @@ test('quota exhaustion returns a recoverable error and makes no automatic retrie
   let calls=0;
   const cloud=new CloudInference({url:'https://gateway.example',accessCode:env.ACCESS_TOKEN,fetchImpl:async()=>{calls++;return new Response('',{status:429});}});
   await assert.rejects(cloud.translate('hello'),/额度或速率/); assert.equal(calls,1);
-  const r=await handleRequest(request('translate',JSON.stringify({text:'hello'})),env,async()=>new Response('upstream private detail',{status:429}));
+  const r=await handleRequest(request('translate',JSON.stringify({text:'hello'})),{...env,AI:{run:async()=>{throw Error('429: quota exhausted, upstream private detail')}}});
   assert.equal(r.status,429); assert.ok(!(await r.text()).includes('private detail'));
 });
 test('missing, malformed and truncated translations never mark a chunk complete',async()=>{
   for (const result of [{choices:[{finish_reason:'length',message:{content:'{"zh":"你好","en":"hello"}'}}]}, {choices:[{finish_reason:'stop',message:{content:'{"zh":"你好"}'}}]}]) {
-    const r=await handleRequest(request('translate',JSON.stringify({text:'hello'})),env,async()=>Response.json(result));
+    const r=await handleRequest(request('translate',JSON.stringify({text:'hello'})),{...env,AI:{run:async()=>result}});
     assert.equal(r.status,502);
   }
 });
@@ -70,4 +72,16 @@ test('gateway URLs and client authorization forbid accidental insecure transport
   assert.equal(gatewayURL('https://gateway.example/'),'https://gateway.example');
   for(const value of ['http://example.com','https://user:secret@example.com','https://example.com?token=secret']) assert.throws(()=>gatewayURL(value));
   assert.throws(()=>new CloudInference({url:'https://gateway.example',accessCode:'short'}));
+});
+
+test('public deployment status discloses configuration flags but never calls a model or returns secrets',async()=>{
+  let calls=0;
+  const r=await worker.fetch(new Request('https://gateway.example/'),{...env, AI:{run:async()=>{calls++;}}});
+  const data=await r.json();
+  assert.equal(r.status,200); assert.equal(data.version,'0.7'); assert.equal(data.aiBinding,true);
+  assert.equal(data.accessCodeConfigured,true); assert.ok(!JSON.stringify(data).includes(env.ACCESS_TOKEN)); assert.equal(calls,0);
+});
+test('missing AI binding fails closed rather than falling back to another paid provider',async()=>{
+  const r=await handleRequest(request('transcribe','data'),{ACCESS_TOKEN:env.ACCESS_TOKEN});
+  assert.equal(r.status,503);
 });

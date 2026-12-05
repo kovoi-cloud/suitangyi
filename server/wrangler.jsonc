@@ -3,9 +3,6 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-12-05",
   "workers_dev": true,
-  "vars": {
-    "ALLOWED_ORIGIN": "https://kovoi-cloud.github.io",
-    "ASR_MODEL": "whisper-large-v3",
-    "TRANSLATION_MODEL": "qwen/qwen3.8-27b"
-  }
+  "ai": {"binding": "AI"},
+  "vars": {"ALLOWED_ORIGIN": "https://kovoi-cloud.github.io"}
 }

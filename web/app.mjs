@@ -6,7 +6,7 @@ import {CloudInference} from './cloud-client.mjs';
 import {prepareSpeech} from './audio-preprocess.mjs';
 
 const $ = id => document.getElementById(id);
-const SHELL = 'lecture-v6-shell', MODELS = 'lecture-v1-models';
+const SHELL = 'lecture-v7-shell', MODELS = 'lecture-v1-models';
 let resources, runtime, offlineReady = false, modelBusy = false;
 let downloadController;
 let current = null, recording = false, starting = false, stopping = false, processing = false, view = 'all';
@@ -329,7 +329,7 @@ async function render() {
   if (!current) return;
   const list = (await db.chunks(current.id)).sort((a,b) => a.sequence - b.sequence);
   const completed = list.filter(c => c.status === 'done').length;
-  $('session-info').textContent = `${current.title} · ${clock(current.duration)} · ${completed}/${list.length} 段处理完成。文字时间为片段时间，非逐字字幕时间。${current.engine === 'cloud' ? ' 联网处理 · Groq' : ' 本机处理'}`;
+  $('session-info').textContent = `${current.title} · ${clock(current.duration)} · ${completed}/${list.length} 段处理完成。文字时间为片段时间，非逐字字幕时间。${current.engine === 'cloud' ? ' 联网处理 · Cloudflare Workers AI' : ' 本机处理'}`;
   $('transcript').replaceChildren();
   if (!list.length) {$('transcript').append(textElement('p', '正在等待第一个录音片段，约 10 秒后保存。', 'muted')); return;}
   const labels = {original:'中英混合原文', zh:'完整中文', en:'Full English'};
@@ -397,7 +397,7 @@ $('cloud-check').onclick = async () => {
   try {
     const client = cloudClient(); await client.check();
     localStorage.setItem('lecture-cloud-url', client.url);
-    $('cloud-status').textContent = '网关配置可访问，地址已保存。尚未验证 Groq 账号权限、免费额度或真实识别，请先短录测试。';
+    $('cloud-status').textContent = '网关配置可访问，地址已保存。尚未验证 Cloudflare Workers AI 账号权限、免费额度或真实识别，请先短录测试。';
   } catch (e) { $('cloud-status').textContent = '配置检查未通过'; fail(e); }
   finally { modelBusy = false; controls(); }
 };
@@ -420,7 +420,7 @@ $('retry').onclick = async () => {
 $('retranscribe').onclick = async () => {
   if (cloudSelected()) { try { cloudClient(); } catch(e) { fail(e); return; } }
   else if (!offlineReady || !await checkResources()) { fail(new Error('离线资源未就绪，请先检查或补充下载。现有文字未修改。')); return; }
-  if (!confirm(`${cloudSelected() ? '将这堂课的录音和原文发送到个人联网服务与 Groq，重新识别翻译。' : '使用本机模型重新识别翻译。'}现有文字将被替换，原始录音保留。建议先导出当前文字。`)) return;
+  if (!confirm(`${cloudSelected() ? '将这堂课的录音和原文发送到个人联网服务与 Cloudflare Workers AI，重新识别翻译。' : '使用本机模型重新识别翻译。'}现有文字将被替换，原始录音保留。建议先导出当前文字。`)) return;
   modelBusy = true; controls(); clearError();
   try {
     current.engine = $('engine').value; current.language = cloudSelected() ? 'mixed' : $('speech-language').value; current.execution = $('execution').value;
